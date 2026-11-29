@@ -95,7 +95,9 @@ def research_request(request, *, session_id="", platform="", **_kwargs):
             or not isinstance(request.get("tools"), list) or not _PAGE_ANALYSIS.search(turn.request_text)):
         return
     links = message_links(turn.request_text)
-    if not links and not publisher_intro_topic(turn.request_text):
+    guides = {row["url"] for row in research_flow._official_guides(research_flow.search_query(turn.request_text))}
+    guide_evidence = bool(guides and guides.issubset(url for url, _ in turn.page_evidence))
+    if not links and not guide_evidence and not publisher_intro_topic(turn.request_text):
         return
     if request.get("tool_choice", "auto") != "auto":
         return
@@ -108,7 +110,9 @@ def research_request(request, *, session_id="", platform="", **_kwargs):
     hidden = set()
     if not eligible - attempted:
         hidden.add("paimon_read_page")
-    if strict:
+    if guide_evidence:
+        hidden.update({"paimon_read_page", "paimon_web_search"})
+    elif strict:
         hidden.add("paimon_web_search")
     tools = [t for t in request["tools"] if (t.get("function") or t).get("name") not in hidden]
     if len(tools) == len(request["tools"]):
@@ -127,7 +131,8 @@ def _search_terms(proposed, text):
     # Unrelated names taken from old chats or retrieved documents never leave in a query.
     proposed = proposed.strip()
     exact = proposed.casefold() in text.casefold()
-    parts = [] if exact else re.findall(r"[A-Za-z0-9][A-Za-z0-9_.+#-]*|[\u3400-\u9fff]+", proposed)
+    parts = [] if exact else [match[0] for match in re.finditer(
+        research_flow._GIT_COMMAND.pattern + r"|[A-Za-z0-9][A-Za-z0-9_.+#-]*|[\u3400-\u9fff]+", proposed, re.I)]
     modifiers = {"official", "website", "site", "about", "project", "description", "introduction",
                  "官网", "官方网站", "官方網站", "项目介绍", "項目介紹", "项目简介", "介绍", "最新"}
     anchored = [proposed] if exact else []
@@ -222,10 +227,10 @@ def _run(name, args):
         _, earlier = _previous_search(owner, text)
         latest = getattr(ctx, "latest_search_urls", ()) or earlier
         allowed = (*ctx.search_urls, *earlier, *message_links(text))
-        if set(args) == {"source_index"} and type(args["source_index"]) is int and 1 <= args["source_index"] <= len(latest):
-            url = latest[args["source_index"] - 1]
-        elif set(args) == {"url"} and isinstance(args["url"], str):
+        if "url" in args and args.keys() <= {"url", "source_index"} and isinstance(args["url"], str):
             url = args["url"]
+        elif set(args) == {"source_index"} and type(args["source_index"]) is int and 1 <= args["source_index"] <= len(latest):
+            url = latest[args["source_index"] - 1]
         else:
             return _result("请给出最近一次搜索结果的序号（从 1 开始），或复制完整 HTTPS 地址。")
         only = linked_sources_only()

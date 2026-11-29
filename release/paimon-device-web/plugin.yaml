@@ -1,0 +1,6 @@
+name: paimon-device-web
+version: 1.0.0
+description: A public web search and text extraction provider for the Paimon device profile.
+kind: backend
+provides_web_providers:
+  - paimon-device-web

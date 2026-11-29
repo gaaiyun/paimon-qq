@@ -76,6 +76,33 @@ class PublicPageTest(unittest.TestCase):
         self.assertEqual((result["status"], result["reason"]), ("unavailable", "http_301"))
         self.assertEqual(len(seen), 2)
 
+    def test_discovered_pages_may_follow_same_origin_canonical_redirects(self):
+        canonical = "https://docs.python.org/3/tutorial/"
+        request = httpx.Request("GET", self.url)
+        for location, expected in (("/3/tutorial/", canonical),
+                                   ("https://example.com/elsewhere", None),
+                                   ("/3/tutorial/?token=redacted", None)):
+            response = httpx.Response(301, request=request, headers={"Location": location})
+            redirect = httpx.HTTPStatusError("redirect", request=request, response=response)
+            with self.subTest(location=location), patch.object(pages, "_fetch", side_effect=[redirect, "doc body"]) as fetch:
+                result = pages.read_page(self.url, allowed_urls=[self.url], follow_canonical=True)
+                self.assertEqual(result["sources"], [expected] if expected else [])
+                self.assertEqual(fetch.call_count, 2 if expected else 1)
+                if expected:
+                    self.assertEqual(result["requested_url"], self.url)
+                    self.assertEqual(fetch.call_args.args, (expected, "docs.python.org"))
+
+    def test_canonical_refresh_stub_never_counts_as_body(self):
+        stub = (b'<html><head><link rel="canonical" href="/3/tutorial/">'
+                b'<meta http-equiv="refresh" content="0; url=/3/tutorial/">'
+                b'</head><body><p>Redirecting. Click here if you are not redirected.</p></body></html>')
+        result, _ = self.mock_read(data=stub)
+        self.assertEqual((result["status"], result["sources"]), ("unavailable", []))
+        markdown = b'# Official manual\n\nThis section lists documented commands.'
+        result, _ = self.mock_read(data=markdown, headers={"Content-Type": "text/markdown"})
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("documented commands", result["text"])
+
     def test_size_format_and_time_budgets_and_chinese_encoding(self):
         for headers, data in [({"Content-Type": "text/html", "content-length": "9999999"}, b"x"),
                               ({"Content-Type": "text/plain"}, b"y" * (pages._MAX_PAGE + 1)),

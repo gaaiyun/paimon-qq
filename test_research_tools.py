@@ -15,7 +15,8 @@ import research_tools as tools
 
 class ResearchTest(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, QQ_ALLOWED_USERS="testing", BRAVE_SEARCH_API_KEY="", BRAVE_API_KEY=""))
+        self.enterContext(patch.dict(os.environ, QQ_ALLOWED_USERS="testing", BRAVE_SEARCH_API_KEY="", BRAVE_API_KEY="",
+                                     PAIMON_WEB_MWMBL="false"))
 
     def run_request(self, message):
         kind, payload = tools.classify_research(message)
@@ -48,9 +49,40 @@ class ResearchTest(unittest.TestCase):
         with patch.object(httpx, "Client", return_value=client):
             result = self.run_request("帮我联网搜一下韦布望远镜")
         self.assertEqual(result["sources"], ["https://example.org/report", "https://science.nasa.gov/mission/webb/"])
-        self.assertEqual([url.host for url in seen], ["so.toutiao.com", "www.bing.com"])
+        self.assertEqual([url.host for url in seen], ["so.toutiao.com", "cn.bing.com"])
         self.assertEqual(seen[1].params["q"], "韦布望远镜")
         self.assertIn("https://example.org/report", result["text"])
+
+    def test_mixed_query_keeps_a_named_official_result_in_english(self):
+        result = tools._ranked_rows("Nintendo Switch 2 屏幕尺寸", [
+            ("Nintendo Switch 2 Tech Specs", "https://www.nintendo.com/switch-2/specs", "7.9 inch LCD"),
+            ("Nintendo stock quote", "https://finance.example.com/nintendo", "market news"),
+        ])
+        self.assertEqual([row["url"] for row in result], ["https://www.nintendo.com/switch-2/specs"])
+
+    def test_site_scope_filters_host_without_treating_domain_as_search_text(self):
+        site = "https://git-scm.com/docs/git-fetch"
+        for query in ("git fetch site:git-scm.com", "site:git-scm.com git fetch"):
+            candidates = tools._ranked_rows(query, [
+                ("git fetch", "https://git-scm.com.example.org/docs", "git fetch manual"),
+                ("git-fetch manual", site, "Download objects and refs from another repository."),
+            ])
+            self.assertEqual([item["url"] for item in candidates], [site])
+
+    def test_open_index_only_supplies_matched_links_without_its_cached_excerpts(self):
+        source = "https://docs.docker.com/reference/cli/docker/compose/up/"
+        def respond(request):
+            self.assertEqual(request.url.host, "api.mwmbl.org")
+            self.assertEqual(request.url.params["q"], "Docker Compose up reference")
+            self.assertNotIn("Authorization", request.headers)
+            return httpx.Response(200, json={"results": [{"title": "docker compose up", "url": source,
+                                                        "content": "search index excerpt"}]})
+        client = httpx.Client(transport=httpx.MockTransport(respond))
+        with patch.object(httpx, "Client", return_value=client), patch.object(tools, "_bing", return_value=[]), \
+                patch.object(tools, "_MWMBL_LAST", float("-inf")), patch.dict(os.environ, PAIMON_WEB_MWMBL="true"):
+            result = tools._search("site:docs.docker.com Docker Compose up reference")
+        self.assertEqual(result["sources"], [source])
+        self.assertNotIn("search index excerpt", result["text"])
 
     def test_search_card_links_and_empty_or_unavailable(self):
         page = "https://www.dpm.org.cn/Visit.html"
@@ -107,7 +139,7 @@ class ResearchTest(unittest.TestCase):
                     result = self.run_request("联网搜索 OpenStreetMap")
                 self.assertEqual(result["sources"], [expected_url])
                 self.assertEqual(calls[0], ("api.search.brave.com", "test-only"))
-                self.assertEqual(calls[1:], [("so.toutiao.com", None), ("www.bing.com", None)] if limited else [])
+                self.assertEqual(calls[1:], [("cn.bing.com", None)] if limited else [])
 
     def test_conversational_routes_preserve_query_and_code_verbatim(self):
         self.assertEqual(tools.classify_research("派蒙，你能幫我上網搜一下 香港學校，附上來源連結"),
@@ -126,6 +158,8 @@ class ResearchTest(unittest.TestCase):
     def test_natural_capability_questions_keep_actions_and_quotations_out(self):
         for text, topic in (
             ("你好你现在可以干什么了", "overview"), ("派蒙，妳現在可以幹些什麼？", "overview"),
+            ("怎么还是不具备网络搜索能力啊？", "web"), ("你有网页搜索能力吗？", "web"),
+            ("你为什么不能联网？", "web"),
             ("你现在应该是能联网的吧？", "web"), ("妳現在應該是能聯網的吧？", "web"),
             ("可不可以上网查资料？", "web"), ("你能發語音嗎？", "voice"), ("你会用语音回答吗", "voice"),
             ("你能读取附件吗", "file"), ("你可以运行 Python 吗", "code"),

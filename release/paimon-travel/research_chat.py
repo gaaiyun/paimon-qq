@@ -14,9 +14,9 @@ _DETAIL = re.compile(r"为什么|為什麼|分析|比较|比較|對比|对比|�
 _ASSISTANT_METHOD = re.compile(r"(?:你|妳)(?:是|[会會]|可以|能)?(?:怎么|怎麼|如何)(?:[帮幫]我|查到|查[资資]料|核[对對]|[发發][语語]音|使用工具)"
                                r"|(?:你|妳)(?:[刚剛]才|之前|上次)?(?:明明|不是)?[说說](?:自己)?(?:只能聊天|不能[联聯][网網]|不能[发發][语語]音)")
 _PERSONAL = re.compile(r"我(?:的|之前|上次).{0,12}(?:生日|工作|面试|面試|求职|求職|实习|實習|笔记|筆記|训练|培訓|培训|学校|學校|关系|關係|隐私|隱私|账户|帳戶|日程)|聊天記錄|聊天记录")
-_LOOKUP = re.compile(r"官[网網]|官方(?:网站|網站|文档|文檔|公告|发布|發佈)|公开资料|公開資料|发布说明|發佈說明|"
+_LOOKUP = re.compile(r"官[网網]|官方(?:网站|網站|文档|文檔|公告|消息|发布|發佈)|公开资料|公開資料|发布说明|發佈說明|"
                      r"(?:帮我|幫我|想|去|请|請|让我).{0,4}(?:上网|上網|网搜|網搜)|"
-                     r"(?:查|核[实實对對]|找).{0,12}(?:公开|公開|网页|網頁|来源|來源)|(?:最新|目前).{0,12}(?:稳定版|穩定版|新闻|新聞)")
+                     r"(?:查|核[实實对對]|找).{0,12}(?:公开|公開|网页|網頁|来源|來源)|(?:最新|目前).{0,12}(?:稳定版|穩定版|新闻|新聞|动态|動態)|(?:图书馆|圖書館|博物[馆館]).{0,24}(?:开放|開放|闭馆|閉館|开门|開門)")
 _URL = re.compile(r"""https://[^\s<>"'()\[\]{}，。！？；、（）【】《》「」]+""")
 
 
@@ -34,8 +34,9 @@ def is_followup(text, snapshot=None):
             return False
         named_site = re.search(r"([\u3400-\u9fff]{2,18})(?:的)?官[网網]", text)
         if named_site:
-            subject = re.sub(r"^(?:那|换成|換成|再查|我想看|帮我看|幫我看|看看)+", "", named_site[1]).rstrip("的")
-            if subject and subject not in {"它", "这个", "這個", "刚才", "剛才"} and subject not in topic:
+            subject = re.sub(r"^(?:那|换成|換成|再查|我想看|帮我看|幫我看|看看|沿用|依照|仍用|继续用|繼續用|还是用|還是用)+",
+                             "", named_site[1]).rstrip("的")
+            if subject and subject not in {"它", "这个", "這個", "刚才", "剛才", "刚刚", "前面", "上一条"} and subject not in topic:
                 return False
     return True
 
@@ -96,6 +97,7 @@ def passages(page, question):
     grams = {s[i:i+2] for s in re.findall(r"[\u3400-\u9fff]+", question) for i in range(len(s)-1)}
     groups = ((r"日期|哪天|哪[一日]|何[时時]|什么时候|什麼時候", r"release date|published|\d{4}[-年]|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"),
               (r"版本|稳定版|穩定版|发布|發[布佈]", r"\d+\.\d+\.\d+"),
+              (r"时间戳|時間戳|时间序列|時間序列|時點|时点", r"timestamp|time series|point in time|ordered data"),
               (r"开放时间|開放時間|闭馆|閉館|周一|週一|星期一", r"周一|週一|星期一|\d{1,2}:\d{2}|閉館|闭馆"))
     rows = []
     for i,line in enumerate(re.split(r"\n+|(?<=[。！？])", page.get("text",""))):
@@ -119,6 +121,8 @@ def render(snapshot, text, *, followup=False):
         fields = []
         if re.search(r"周一|週一|星期一|节假日|節假日",text):
             fields = [f for f in facts if f["field"] == "开放规则"]
+        elif re.search(r"停止入[馆館场場]|最后入[馆館场場]", text):
+            fields = [f for f in facts if re.search(r"(?:停止|最后)入[馆館场場]", f["field"])]
         elif re.search(r"开放|開放|闭馆|閉館|[几幾]点",text):
             fields = [f for f in facts if re.search(r"[馆館]|[园園]|[开開]放|售票",f["field"])]
         elif re.search(r"哪[年月天日]|日期|何[时時]|什么时候|什麼時候",text):

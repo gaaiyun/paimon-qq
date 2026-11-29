@@ -5,7 +5,7 @@ import re
 
 _MONTH_DAY = r"(?:\d{1,2}月\s*\d{1,2}[日号號]?|\d{1,2}\.\d{1,2})"
 _SPAN = re.compile(rf"{_MONTH_DAY}\s*(?:至|到|[-~～—–])\s*(?:次年|来年|來年|翌年)?\s*{_MONTH_DAY}")
-_SEASON = re.compile(r"[旺淡冬夏春秋]季|工作日|周末|週末")
+_SEASON = re.compile(r"观众需求高峰期|高峰期|[旺淡冬夏春秋]季|工作日|周末|週末")
 _CLOCK = r"(?<!\d)(?:[01]?\d|2[0-3])\s*(?:[:：][0-5]\d|[时時点點](?:[0-5]?\d分?)?)(?!\d)"
 _HOURS = rf"{_CLOCK}(?:\s*(?:至|到|[-~～—–])\s*{_CLOCK})?"
 _LOCATION = r"[\u3400-\u9fff]{1,7}[馆館厅廳区區楼樓场場]"

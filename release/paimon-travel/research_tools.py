@@ -8,13 +8,13 @@ import os
 import re
 import subprocess
 import sys
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from time import monotonic
 from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 from xml.etree import ElementTree
 
 
-_PREFIX = r"^(?:小?派蒙[，,！! ]*)?(?:(?:请你|请|麻烦你|麻烦|帮我|帮忙|你能不能|你能|你可以|能不能|能否|可以|实际|直接)\s*)*"
+_PREFIX = r"^(?:小?派蒙[，,！! ]*)?(?:(?:请你|请|麻烦你|麻烦|你帮我|帮我|帮忙|你能不能|你能|你可以|能不能|能否|能(?=查|搜|联网|上网)|可以|实际|直接)\s*)*"
 _SEARCH = re.compile(_PREFIX + r"(?:联网(?:搜索|查找|查询|搜一搜|搜搜|搜|查一查|查查|查|看看)?|(?:上网|在网上|到网上|网上)(?:搜索|查找|查询|搜一搜|搜搜|搜|查一查|查查|查|看看)|网搜|搜索|搜一搜|搜一下)\s*(?:一下子|一下|下)?[：:，, ]*(.*)$", re.I)
 _CODE = re.compile(_PREFIX + r"(?:运行|跑|执行)(?:一[下遍]|一下子|下)?(?:这段|下面这段|下面的|这份)?\s*(?:Python(?:\s*代码|\s*程序)?|代码(?=\s*[：:\n]\s*`{3}python))\s*[：:\n]\s*(.+)$", re.I | re.S)
 _CALC = re.compile(_PREFIX + r"用\s*Python\s*(?:帮我)?(?:计算|算一算|算)(?:一下)?[：:,， ]*(.+)$", re.I)
@@ -24,6 +24,9 @@ _PYTHON_RELEASE = re.compile(r"python\s*(?:3\s*)?(?:的)?(?:现在|目前|最新
 _POOL = BoundedSemaphore(2)
 _SEARCH_DEADLINE = ContextVar("paimon_search_deadline", default=None)
 _USE_RELEASE_INDEX = ContextVar("paimon_use_release_index", default=True)
+_MWMBL_LOCK = Lock()
+_MWMBL_LAST = float("-inf")
+_SITE_SCOPE = re.compile(r"(?:^|\s)site:([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?=\s|$)", re.I)
 _LATEST_LINK = re.compile(br'<a\s+[^>]{0,100}href="(/downloads/release/python-\d+/)"[^>]*>Download Python (3\.\d+\.\d+)</a>')
 _QUESTION_START = r"(?:(?:你好|您好|嗨|哈喽|小?派蒙)[，,！! ]*)*(?:所以)?(?:你|妳)?(?:现在|目前|到底|真的|原来|都|还|已经|应该是|应该|是不是)*"
 _QUESTION_END = r"(?:的?(?:能力|功能|工具))?(?:的|了|是|对|吗|么|啊|呢|吧|嘛|呀|啦|[？?。！!，, ])*"
@@ -33,10 +36,15 @@ _OVERVIEW = re.compile(_QUESTION_START +
 _CAPABILITY = re.compile(_QUESTION_START +
                          r"(?:能不能|能否|不能|可以不可以|可不可以|可以|不可以|能够|能|会不会|不会|会|有没有|并没有|没有|有)"
                          r"(?:直接|实际|真正的?|真的|实时)?"
-                         r"(?:(?P<web>搜索|联网(?:搜索|查询)?|上网(?:搜索|查资料)?|查(?:公开)?网页)|"
+                         r"(?:(?P<web>搜索|网络搜索|网页搜索|联网(?:搜索|查询)?|上网(?:搜索|查资料)?|查(?:公开)?网页)|"
                          r"(?P<voice>发(?:送)?语音(?:消息|条)?|用语音(?:回答|回复|说话)?|语音(?:回复|回答)?)|"
                          r"(?P<code>(?:执行|运行)\s*(?:代码|python)\s*)|(?P<file>(?:读取|处理)(?:文件|附件)))"
                          + _QUESTION_END, re.I)
+_WEB_CAPABILITY_PROBLEM = re.compile(
+    r"^(?:所以)?(?:你|妳)?(?:为什么|为何|怎么)(?:你|妳)?(?:到现在|现在|还是|一直|仍然|还)*"
+    r"(?:不能|无法|没有|不具备)(?:真正的?|实时的?)?(?:网络搜索|网页搜索|联网(?:搜索|查询)?|上网(?:搜索)?)"
+    + _QUESTION_END
+)
 _PUBLIC_LOOKUP = re.compile(_PREFIX + r"(?:查一下|查查|查一查|查下|查询|搜搜|搜下|找一找|找一下|找找|找下|帮我查|帮我搜)[：:，, ]*(.*)$", re.I)
 _NO_WEB = re.compile(r"(?:不要|不用|别|无需|禁止|不许)(?:再|去|用|使用)?(?:联网|上网|搜索|外搜|网搜)")
 _PRIVATE_TOPIC = re.compile(
@@ -61,6 +69,8 @@ def capability_topic(text):
     question = text.strip().translate(_VERBS)
     if _OVERVIEW.fullmatch(question):
         return "overview"
+    if _WEB_CAPABILITY_PROBLEM.fullmatch(question):
+        return "web"
     match = _CAPABILITY.fullmatch(question)
     return match.lastgroup if match else None
 
@@ -244,7 +254,7 @@ def _toutiao(client, query):
 
 
 def _bing(client, query):
-    data = _get(client, "https://www.bing.com/search", {"q": query, "format": "rss", "setmkt": "zh-CN"})
+    data = _get(client, "https://cn.bing.com/search", {"q": query, "format": "rss", "setmkt": "zh-CN"})
     if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
         raise ValueError("unexpected XML")
     items = ElementTree.fromstring(data).findall("./channel/item")
@@ -271,9 +281,30 @@ def _brave(client, query):
     return rows
 
 
+def _mwmbl(client, query):
+    # The public index is anonymous and rate-limited. Use it only to discover URLs.
+    global _MWMBL_LAST
+    with _MWMBL_LOCK:
+        now = monotonic()
+        if now - _MWMBL_LAST < 1.2:
+            return []
+        _MWMBL_LAST = now
+    plain_query = _SITE_SCOPE.sub(" ", query).strip()
+    payload = json.loads(_get(client, "https://api.mwmbl.org/api/v2/search/", {"q": plain_query},
+                              limit=256_000, headers={"Accept": "application/json"}))
+    rows = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("unexpected Mwmbl search response")
+    return [(_plain(row["title"], 100), row["url"], "") for row in rows[:30]
+            if isinstance(row, dict) and isinstance(row.get("title"), str) and isinstance(row.get("url"), str)]
+
+
 def _ranked_rows(query, rows):
     # A valid RSS item can describe a completely different query.
-    normalized = re.sub(r"什么是|是什么|怎么样|为什么|怎么|如何|哪些|有没有|经过|最近|最新|目前|现在|官方网站|官网|参考资料|一下|请问",
+    domains = tuple(dict.fromkeys(host.lower() for host in _SITE_SCOPE.findall(query)))
+    query = _SITE_SCOPE.sub(" ", query).strip() if domains else query
+    normalized = re.sub(r"什么是|是什么|怎么样|为什么|怎么|如何|哪些|有没有|经过|最近|最新|目前|现在|官方网站|官网|参考资料|一下|请问|"
+                        r"\b(?:official|website|documentation|docs?|reference|manual)\b",
                         " ", query.casefold().translate(_VERBS))
     terms = set()
     groups = []
@@ -284,18 +315,27 @@ def _ranked_rows(query, rows):
             group = {word}
         groups.append(group)
         terms.update(group)
+    mixed_query = re.search(r"[\u3400-\u9fff]", normalized)
+    named_words = [word for word in re.findall(r"[a-z][a-z0-9]+", normalized)
+                   if word not in {"official", "website", "release", "guide", "screen", "size", "opening", "hours"}]
     ranked = []
     homepage = bool(re.search(r"官网|官網|官方网[站頁]|官方網站|official (?:site|website)", query, re.I))
     for title, link, snippet in rows:
         if not terms or not title or not _public_link(link):
             continue
+        page = urlsplit(link)
+        host = page.hostname or ""
+        if domains and not any(host == domain or host.endswith("." + domain) for domain in domains):
+            continue
         title_text = title.casefold().translate(_VERBS)
         body = title_text + " " + snippet.casefold().translate(_VERBS)
         matched = {term for term in terms if term in body}
-        if not all(matched & group for group in groups) or len(matched) * 2 < len(terms):
+        lexical_match = all(matched & group for group in groups) and len(matched) * 2 >= len(terms)
+        translated_details = (mixed_query and len(named_words) >= 2
+                              and all(re.search(r"\b" + re.escape(word) + r"\b", title_text) for word in named_words))
+        if not lexical_match and not translated_details:
             continue
         title_hits = sum(term in title_text for term in matched)
-        page = urlsplit(link)
         exact_home = homepage and page.path in ("", "/") and bool(terms.intersection((page.hostname or "").split(".")))
         ranked.append((exact_home, len(matched), title_hits, title, link, snippet))
     ranked.sort(key=lambda row: row[:3], reverse=True)
@@ -339,7 +379,10 @@ def _search(query):
                 except (httpx.HTTPError, UnicodeError, ValueError):
                     pass
             answered = False
-            providers = (_toutiao, _bing)
+            english_terms = bool(re.search(r"\b[A-Za-z]{2,}", query))
+            providers = (_bing, _toutiao) if english_terms else (_toutiao, _bing)
+            if english_terms and os.getenv("PAIMON_WEB_MWMBL", "true").lower() not in {"0", "false", "off"}:
+                providers = (_bing, _mwmbl, _toutiao)
             if os.getenv("BRAVE_SEARCH_API_KEY") or os.getenv("BRAVE_API_KEY"):
                 providers = (_brave, *providers)
             for provider in providers:

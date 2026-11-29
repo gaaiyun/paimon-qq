@@ -40,6 +40,9 @@ class PublicLookupTest(unittest.TestCase):
         self.assertEqual(tools._search_terms("OpenStreetMap 官方网站 项目介绍", text), "OpenStreetMap 官网")
         self.assertEqual(tools._search_terms("其他联系人名字",text), "")
         self.assertEqual(tools._search_terms("故宫博物院开放时间", "故宫博物院这周末的开放时间？"), "故宫博物院 开放时间")
+        self.assertEqual(tools._search_terms("git fetch vs git pull difference site:git-scm.com",
+                                             "Git 官网里 git fetch 和 git pull 有什么区别？"),
+                         "git fetch git pull 官网")
         self.assertIn("最新稳定版", tools._search_terms("Python latest stable release",
                                                    "Python 最近发布的稳定版是哪一个？"))
         for proposed in ("Python", "Python latest stable version site:python.org"):
@@ -111,6 +114,10 @@ class PublicLookupTest(unittest.TestCase):
             for i in (0, 3, True):
                 self.assertEqual(json.loads(tools._run("paimon_read_page", {"source_index": i}))["status"], "unavailable")
             read.assert_called_once_with("owner",links[1], allowed_urls=links, query="", alternatives=links)
+            read.reset_mock()
+            self.assertEqual(json.loads(tools._run("paimon_read_page", {"url": links[0], "source_index": 2}))["status"], "empty")
+            self.assertEqual(json.loads(tools._run("paimon_read_page", {"url": "https://example.org/", "source_index": 2}))["status"], "invalid")
+            read.assert_called_once_with("owner",links[0], allowed_urls=links, query="", alternatives=links)
 
     def test_repeat_search_reuses_current_turn_sources_only(self):
         from types import SimpleNamespace

@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date
+from functools import partial
 import re
 from threading import BoundedSemaphore
 from time import monotonic
@@ -19,8 +20,8 @@ _SUBJECT = re.compile(r"官网|原文|官方|公开资料|来源|文档|发布�
 _PRIVATE = re.compile(r"(?:我|咱们|我们|本人)的(?:地址|电话|简历|文件|附件|日历|行程|资料|笔记)|"
                       r"(?:之前|刚才|上次|上传)的(?:对话|聊天|文件|附件)|(?:密码|私钥|验证码|聊天记录|身份证)|"
                       r"(?<![\w])(?:sk-|ghp_|Bearer )[\w-]{8,}|\b[A-Z]:[\\/]", re.I)
-_COMMAND = re.compile(r"^(?:小?派蒙[，,！! ]*)?(?:(?:麻烦你?|请你?|能不能|能否|帮我|帮忙|可以|直接)\s*)*"
-                      r"(?:(?:联网|上网|网上)\s*)?(?:帮我)?(?:查一下|查一查|查查|查下|查询|搜索|搜一下|搜搜|查|搜|核对|核实)\s*")
+_COMMAND = re.compile(r"^(?:小?派蒙[，,！! ]*)?(?:(?:麻烦你?|请你?|能不能|能否|能(?=查|搜|联网|上网)|你帮我|帮我|帮忙|可以|直接)\s*)*"
+                      r"(?:(?:联网|上网|网上)\s*)?(?:帮我)?(?:查一下|查一查|查查|查下|查询|搜索|搜一下|搜搜|查|搜|(?:核对|核实)(?:一下)?)\s*[，,]?\s*")
 _PROCEDURE = re.compile(r"^(?:(?:请|帮我|麻烦|再|按照?|从|用|去|到|看下|看看|读一下|读读|找一下|给我|给出|给|附上|提供|贴出|把)\s*)*"
                         r"(?:这个)?(?:官方网站|官网|官方页面|原文|来源|链接|出处|网页|页面|英文原句|发布说明)(?:怎么写的?|怎么说的?|怎么介绍的?|核实|核对|确认|查证|链接|页面|网址|地址|来源|出处|原文|呢|吧|。|\s)*$")
 _TAIL = re.compile(r"(?:按(?:照)?原文(?:核实|核对|确认)|(?:官网|官方(?:网站|页面))?(?:怎么写的?|怎么介绍的?|怎么说的?)|"
@@ -49,6 +50,8 @@ def search_query(text):
     pieces = []
     for phrase in re.split(r"[，,。！？?!；;\n]+", text):
         phrase = phrase.strip()
+        if re.fullmatch(r"(?:也|再|顺便)?把(?:官方|原文|网页|来源)?(?:出处|链接|网址|来源|地址)(?:也|都|一并|一起)?(?:贴|发|给){1,2}我", phrase):
+            continue
         phrase = re.sub(r"(?:给我|给出|提供|附上|贴出|给)(?:一[个条份段]|能|可|以|供|我|用来|自己|核对|核实|核查|查证|验证|查阅|的|具体|对应|相关|英文|官方|网页|原文|页面|出处|来源|链接|网址|地址|\s)+$", "", phrase).strip()
         if not phrase or _PROCEDURE.fullmatch(phrase):
             continue
@@ -81,12 +84,21 @@ _PUBLISHERS = (
     (("故宫博物院", "北京故宫博物院"), "dpm.org.cn"),
     (("python",), "python.org"),
     (("openstreetmap",), "openstreetmap.org"),
+    (("任天堂", "nintendo"), "nintendo.com"),
+    (("东京国立博物馆", "東京国立博物館", "tokyo national museum"), "tnm.jp"),
+    (("中国国家博物馆",), "chnmuseum.cn"),
+    (("git",), "git-scm.com"),
+    (("docker",), "docs.docker.com"),
+    (("duckdb",), "duckdb.org"),
+    (("nasa",), "nasa.gov"),
 )
 _OFFICIAL_PAGES = {
     "dpm.org.cn": ("故宫博物院导览", "https://www.dpm.org.cn/Visit.html", r"参观|导览|开放|开馆|闭馆|门票|时间|旅游"),
     "openstreetmap.org": ("OpenStreetMap", "https://www.openstreetmap.org/", r"."),
     "python.org": ("Python Downloads", "https://www.python.org/downloads/", r"发布|稳定版|正式版|预览版|测试版|最新版本|下载|\brelease\b|\bdownloads?\b"),
+    "chnmuseum.cn": ("中国国家博物馆参观服务", "https://www.chnmuseum.cn/cg/", r"参观|开放|[开闭]馆|入馆|门票|时间"),
 }
+_GIT_COMMAND = re.compile(r"\bgit\s+(?!git\b)([a-z][a-z0-9-]{0,27})\b", re.I)
 _DIRECTORIES = {
     "openstreetmap.org": (
         ("https://www.openstreetmap.org/about", "OpenStreetMap Foundation – FAQ",
@@ -102,14 +114,32 @@ _INTERSTITIAL = re.compile(r"(?:checking your browser|verify (?:that )?you are h
                            r"just a moment\.\.\.|安全验证|请完成验证后继续|请开启JavaScript后再访问)", re.I)
 
 
-def _publisher(query, url):
-    host = urlsplit(url).hostname or ""
+def _publisher_domains(query):
     for names, domain in _PUBLISHERS:
-        if (host == domain or host.endswith("." + domain)) and any(
+        if any(
                 re.search((r"(?<![\u3400-\u9fff])" if re.search(r"[\u3400-\u9fff]", name) else r"(?<![a-z0-9])")
                           + re.escape(name) + r"(?![a-z0-9])", query, re.I) for name in names):
-            return domain
-    return ""
+            yield domain
+
+
+def _publisher(query, url):
+    host = urlsplit(url).hostname or ""
+    return next((domain for domain in _publisher_domains(query) if host == domain or host.endswith("." + domain)), "")
+
+
+def _official_guides(query):
+    domains = set(_publisher_domains(query))
+    for domain, (title, url, scope) in _OFFICIAL_PAGES.items():
+        if domain in domains and re.search(scope, query, re.I):
+            yield _source(query, {"url": url, "title": title, "snippet": ""})
+    if ("python.org" in domains and re.search(r"\blist\b", query, re.I)
+            and re.search(r"\b(?:append|extend|insert|remove|pop|index|count|sort|reverse|copy|clear)\b", query, re.I)):
+        yield _source(query, {"url": "https://docs.python.org/3/tutorial/datastructures.html#more-on-lists",
+                              "title": "Python · More on Lists", "snippet": ""})
+    if "git-scm.com" in domains and _SUBJECT.search(query):
+        commands = list(dict.fromkeys(word.lower() for word in _GIT_COMMAND.findall(query)))[:2]
+        for command in commands:
+            yield _source(query, {"url": f"https://git-scm.com/docs/git-{command}", "title": f"git {command}", "snippet": ""})
 
 
 def _source(query, item):
@@ -169,6 +199,24 @@ def _submit(fn, *args, **kwargs):
     return future
 
 
+def _answers_requested_field(query, body):
+    if (re.search(r"周一|星期一|Monday", query, re.I)
+            and re.search(r"开放|开门|闭馆|opening|closed|hours", query, re.I)):
+        day = r"周一|星期一|礼拜一|Mondays?|月曜(?:日)?"
+        rule = r"开放|开馆|闭馆|休馆|open(?:ing)?|clos(?:ed|ure)|休館|開館"
+        if not re.search(rf"(?:{day}).{{0,100}}(?:{rule})|(?:{rule}).{{0,100}}(?:{day})", body, re.I | re.S):
+            return False
+    if re.search(r"(?:屏幕|顯示屏|显示屏).{0,10}(?:尺寸|大小|多少寸|几寸)|screen size", query, re.I):
+        if not re.search(r"\b\d{1,2}(?:\.\d+)?\s*(?:-?inch(?:es)?\b|英寸|寸|[\x22″])", body, re.I):
+            return False
+    if "停止入馆" in query:
+        label = r"停止入馆|停止入場|停止入场|last (?:entry|admission)"
+        time = r"\b\d{1,2}\s*[:：]\s*\d{2}\b"
+        if not re.search(rf"(?:{label}).{{0,30}}{time}|{time}.{{0,30}}(?:{label})", body, re.I | re.S):
+            return False
+    return True
+
+
 def _read(rows, reader, deadline, result):
     allowed = tuple(row["url"] for row in rows)
     jobs = [_submit(reader, url, allowed_urls=allowed) for url in allowed]
@@ -187,8 +235,16 @@ def _read(rows, reader, deadline, result):
             job.cancel()
         if data.get("status") == "ok":
             body = data.get("text", "")
-            if data.get("sources") == [url] and body and not _INTERSTITIAL.search(body[:450]):
-                result["pages"].append({**data, **{key: row[key] for key in ("url", "title", "source_type", "source_basis")}})
+            sources = data.get("sources", [])
+            actual = sources[0] if isinstance(sources, list) and len(sources) == 1 else None
+            same_source = actual == url or (actual and data.get("requested_url") == url
+                          and public_pages._allowed_host(actual, (actual,)) == urlsplit(url).hostname)
+            if same_source and body and not _INTERSTITIAL.search(body[:450]):
+                if _answers_requested_field(result["query"], body):
+                    result["pages"].append({**data, **{key: row[key] for key in ("title", "source_type", "source_basis")},
+                                            "url": actual})
+                else:
+                    data = {"status": "empty", "reason": "requested_field_missing"}
             else:
                 data = {"status": "empty", "reason": "no_usable_body"}
         result["attempts"].append({"url": url, "status": data.get("status", "unavailable"),
@@ -223,6 +279,7 @@ def _finish(result, original):
     if result["pages"]:
         result["status"] = "ok"
         result["coverage"] = "page_excerpts"
+        result["sources"] = list(dict.fromkeys([*(page["url"] for page in result["pages"]), *result["sources"]]))[:16]
         chunks = []
         for page in result["pages"]:
             chunks.append((page.get("title") or "网页正文") + "\n" + page["text"] + "\n" + page["url"])
@@ -278,6 +335,12 @@ def _unread(rows, result):
     return pending
 
 
+def _requires_publisher(query):
+    if re.search(r"(?:只|仅|僅)(?:能|用|信|看|读|讀|引用|依据|依據){0,2}(?:官网|官方|原文)", query):
+        return True
+    return bool(re.fullmatch(r"[\w+#.-]+\s*(?:官方网站|官网)", query, re.I))
+
+
 def _next_sources(query, rows, result, owner, reader, search, deadline, directory, *, directory_tried=False):
     remaining = [row for row in rows if row["source_type"] != "web"]
     domains = {_publisher(query, row["url"]) for row in rows}
@@ -291,11 +354,23 @@ def _next_sources(query, rows, result, owner, reader, search, deadline, director
     if remaining and monotonic() < deadline:
         _collect(result, remaining)
         _read(remaining[:2], reader, deadline, result)
+    publishers = list(_publisher_domains(query)) if _SUBJECT.search(query) else []
+    if (not result["pages"] and len(publishers) == 1 and not any(row["source_type"] == "publisher" for row in rows)
+            and not re.search(r"\bsite:", query, re.I) and monotonic() < deadline):
+        subject = re.sub(r"(?:官方网站|官网)(?:中|上|里)?|有(?:什么|何)(?:不同|区别)|[是有]什么区别| 比较| 和 ", " ", query)
+        scoped = _lookup(search, owner, f"{' '.join(subject.split())} site:{publishers[0]}", deadline, retry=True)
+        remaining = _unread(_candidates(scoped, query), result)
+        remaining = [row for row in remaining if row["source_type"] == "publisher"]
+        _collect(result, remaining)
+        _read(remaining[:2], reader, deadline, result)
     if not directory_tried and not result["pages"] and query and monotonic() < deadline:
         candidates = _unread(_directory_rows(query, directory, deadline), result)
         if candidates:
             _collect(result, candidates)
             _read(candidates[:2], reader, deadline, result)
+    if not result["pages"] and not _requires_publisher(query) and monotonic() < deadline:
+        available = _unread([row for row in rows if row["source_type"] == "web"], result)
+        _read(available[:2], reader, deadline, result)
     if not result["pages"] and query and monotonic() < deadline:
         # A second, distinct query can surface guides and institutions absent from the first provider page.
         follow = re.sub(r"\s*(?:官网|官方网站)\s*", " ", query).strip()
@@ -303,7 +378,7 @@ def _next_sources(query, rows, result, owner, reader, search, deadline, director
         second = _lookup(search, owner, follow, deadline, retry=True)
         remaining = _unread(_candidates(second, query), result)
         _collect(result, remaining)
-        if _SUBJECT.search(query):
+        if _requires_publisher(query):
             remaining = [row for row in remaining if row["source_type"] != "web"]
         if remaining and monotonic() < deadline:
             _read(remaining[:2], reader, deadline, result)
@@ -316,14 +391,13 @@ def search_and_read(owner, query, *, search=None, reader=None, directory=None):
         return _finish(result, {"status": "invalid", "text": "请提供可以公开检索的具体主题。"})
     deadline = monotonic() + _TOTAL
     search = search or research_tools.run_research
-    reader = reader or public_pages.read_page
+    reader = reader or partial(public_pages.read_page, follow_canonical=True)
     data = _lookup(search, owner, query, deadline)
     rows = _candidates(data, query)
-    if data.get("status") in {"ok", "empty", "unavailable"} and not any(row["source_type"] == "publisher" for row in rows):
-        for domain, (title, url, scope) in _OFFICIAL_PAGES.items():
-            if re.search(scope, query, re.I) and _publisher(query, url) == domain and all(row["url"] != url for row in rows):
-                rows.insert(0, {"url": url, "title": title, "source_type": "publisher",
-                                "source_basis": "已核实的发布方公开入口 " + domain})
+    guides = list(_official_guides(query)) if data.get("status") in {"ok", "empty", "unavailable"} else []
+    if guides:
+        urls = {row["url"] for row in guides}
+        rows = [*guides, *(row for row in rows if row["url"] not in urls)]
     directory_tried = (data.get("status") in {"ok", "empty", "unavailable"} and bool(_SUBJECT.search(query))
                        and not any(row["source_type"] in {"provided", "publisher"} for row in rows))
     if directory_tried:
@@ -333,7 +407,7 @@ def search_and_read(owner, query, *, search=None, reader=None, directory=None):
     _collect(result, rows)
     if rows and (rows[0]["source_type"] != "web" or not _SUBJECT.search(query)):
         # Read the best source first. Older notices alongside a standing policy can contradict it.
-        _read(rows[:1], reader, deadline, result)
+        _read(guides or rows[:1], reader, deadline, result)
     if not result["pages"] and data.get("status") in {"ok", "empty", "unavailable"}:
         _next_sources(query, rows, result, owner, reader, search, deadline, directory, directory_tried=directory_tried)
     return _finish(result, data)

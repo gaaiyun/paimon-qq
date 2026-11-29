@@ -43,12 +43,35 @@ class ResearchChatTest(unittest.TestCase):
         self.assertTrue(plan[-1])
         self.assertIn("Python",plan[1])
 
+    def test_explicitly_reusing_the_previous_site_keeps_source_and_export(self):
+        url = "https://duckdb.org/docs/stable/guides/sql_features/asof_join"
+        page = {"status": "ok", "url": url, "sources": [url], "title": "DuckDB ASOF JOIN",
+                "text": "AsOf Join can find a value at a specific point in time.\nIt compares data ordered by timestamp."}
+        with patch.dict(os.environ, QQ_ALLOWED_USERS="test"):
+            chat.research_export.record("test", "test", "query-asof",
+                                        {"kind": "search", "status": "ok", "query": "DuckDB ASOF JOIN", "pages": [page]})
+            question = "那 ASOF JOIN 是怎么给时间戳找匹配的？沿用刚才的官网。"
+            self.assertEqual(chat.request(question, "test")[0], "followup")
+            self.assertIn(url, chat.render(chat.research_export.recent("test", "test"), question, followup=True))
+            self.assertEqual(chat.request("把刚才查到的信息和来源链接整理成 CSV 文件发给我。", "test")[0], "export")
+            self.assertEqual(chat.request("那再查一下东京国立博物馆官网的开放时间。", "test")[0], "search")
+
     def test_web_and_voice_method_is_distinct_from_actions_and_open_discussion(self):
         q = "刚才明明说只能聊天。我想搞清楚：要核对一个景点的开放时间，你会怎么帮我；要我收到你的声音，又该怎么开口？这次只用文字解释。"
         self.assertTrue(chat.asks_web_and_voice_method(q))
         self.assertFalse(chat.asks_web_and_voice_method(q + "顺便查一下故宫。"))
         self.assertFalse(chat.asks_web_and_voice_method("你会怎么帮我分清什么时候聊、什么时候查官网？"))
         self.assertFalse(chat.asks_web_and_voice_method("朋友引用「" + q + "」来造句。"))
+
+    def test_cutoff_reply_keeps_the_season_attached_to_the_later_time(self):
+        page = {"url": "https://example.org/visit", "text": (
+            "16:00\n停止入馆\n17:00\n闭馆时间\n"
+            "观众需求高峰期6月1日至10月31日延长开放至17:30（16:30停止入馆）。"
+        )}
+        answer = chat.render({"pages": [page]}, "现在几点停止入馆？")
+        self.assertIn("停止入馆 16:00", answer)
+        self.assertIn("6月1日至10月31日：停止入馆 16:30", answer)
+        self.assertNotIn("闭馆时间 17:00", answer)
 
     def test_preference_discussion_references_only_a_named_verified_page(self):
         q = "你会怎么帮我分清什么时候只聊聊？拿刚才查故宫和听晚安这两件事说说。"

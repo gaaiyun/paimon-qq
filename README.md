@@ -29,6 +29,10 @@ Windows 桥安装程序会准备这台机器专用的扩展目录。打开 Edge 
 
 Windows 与 Android 的构建、网关地址和可选素材见 [客户端说明](clients/README.md)。[设备网关部署](gateway/README.md)涵盖配对码、Hermes Dashboard、WebSocket 和设备私聊。设备配对码由自己部署的客户端网关签发。QQ 机器人绑定使用腾讯的流程。
 
+设备共享会话可用 `python ops/build_device_web.py /path/to/device-profile/plugins/paimon-device-web` 构建 Hermes 网页插件。请选择尚未创建的目标目录。把 `paimon-device-web` 加入设备 profile 的 `plugins.enabled`，将 `web.search_backend` 和 `web.extract_backend` 设为 `paimon-device-web`，并为设备会话启用 Hermes 的 `web` 工具集。重启设备 Hermes 后，可以在普通对话里让派蒙搜索并查看网页。
+
+公开搜索会尝试多个索引。英文主题可用 Mwmbl 补充网页地址，回复引用实际读到的页面。设置 `PAIMON_WEB_MWMBL=false` 可关闭这一索引。[Mwmbl 开放搜索 API](https://developer.mwmbl.org/)
+
 ## 验证
 
 在配置好的 Hermes 环境可以用隔离旅行者重放连续对话。示例运行 `python release/verify_companion_story.py --out /tmp/paimon-story`。验收会实际请求已配置的模型和公开站点，通过本地记录器检查回复，不联系真实 QQ 收件人。公开卡片回退和回忆可独立运行 `python -m unittest test_outings` 验证。

@@ -33,6 +33,8 @@ class ResearchFlowTest(unittest.TestCase):
             ("OpenStreetMap 是什么项目？帮我看看官网怎么介绍，给原文链接。", "OpenStreetMap 官网"),
             ("PostgreSQL 官网怎样介绍这个数据库，有哪些核心特点？请附来源链接。", "PostgreSQL 官网"),
             ("PostgreSQL 自我介绍 官网", "PostgreSQL 官网"), ("PostgreSQL 介绍 官网", "PostgreSQL 官网"),
+            ("帮我上网核对一下，Git 官网里 git fetch 和 git pull 有什么区别？把官方出处一并给我。",
+             "Git 官网里 git fetch 和 git pull 有什么区别"),
         ):
             self.assertEqual(flow.search_query(text), expected)
         for text in ("查最近 Python 官方发布的稳定版和发布日期", "Python 官网现在推荐的最新稳定版是什么？给我能核对的原文链接。"):
@@ -72,6 +74,64 @@ class ResearchFlowTest(unittest.TestCase):
         self.assertEqual([item["status"] for item in result["attempts"]], ["unavailable", "ok"])
         self.assertEqual(result["pages"][0]["source_type"], "institution")
         self.assertEqual(result["coverage"], "page_excerpts")
+
+    def test_known_publisher_retry_reads_only_the_official_domain_first(self):
+        handbook = "https://git-scm.com/docs/git-fetch"
+        third_party = "https://git-scm.com.example.org/guide"
+        search = Mock(side_effect=[{"status": "ok", "sources": [third_party]},
+                                   {"status": "ok", "sources": [third_party, handbook]}])
+        reader = Mock(side_effect=page)
+        result = flow.search_and_read("owner", "Git 官网 远程仓库安全", search=search, reader=reader)
+        self.assertTrue(search.call_args.args[-1].endswith("site:git-scm.com"))
+        reader.assert_called_once_with(handbook, allowed_urls=(handbook,))
+        self.assertEqual([entry["url"] for entry in result["pages"]], [handbook])
+
+    def test_entry_cutoff_requires_a_time_next_to_the_rule(self):
+        question = "中国国家博物馆 几点停止入馆"
+        self.assertFalse(flow._answers_requested_field(question, "每日 17:00 闭馆。请提前预约。"))
+        self.assertTrue(flow._answers_requested_field(question, "16:00 停止入馆，17:00 闭馆。"))
+        self.assertTrue(flow._answers_requested_field(question, "16:00\n停止入馆\n17:00\n闭馆。"))
+
+    def test_specific_publisher_guide_precedes_an_unrelated_publisher_homepage(self):
+        homepage = "https://www.chnmuseum.cn/"
+        guide = "https://www.chnmuseum.cn/cg/"
+        search = Mock(return_value={"status": "ok", "sources": [homepage]})
+        reader = Mock(return_value={"status": "ok", "sources": [guide], "text": "16:00\n停止入馆"})
+        result = flow.search_and_read("owner", "中国国家博物馆官网几点停止入馆", search=search, reader=reader)
+        reader.assert_called_once_with(guide, allowed_urls=(guide,))
+        self.assertEqual([entry["url"] for entry in result["pages"]], [guide])
+
+    def test_named_command_guides_keep_each_of_the_requested_commands(self):
+        guides = list(flow._official_guides("Git git pull git fetch 官方文档"))
+        self.assertEqual([row["url"] for row in guides],
+                         ["https://git-scm.com/docs/git-pull", "https://git-scm.com/docs/git-fetch"])
+        guides = list(flow._official_guides("Python 官方文档 list.append 和 list.extend"))
+        self.assertEqual([row["url"] for row in guides],
+                         ["https://docs.python.org/3/tutorial/datastructures.html#more-on-lists"])
+
+    def test_factual_request_reads_existing_alternate_with_correct_provenance(self):
+        blocked, alternate = "https://first.example.com/notice", "https://second.example.org/info"
+        search = Mock(return_value={"status": "ok", "sources": [blocked, alternate]})
+        def read(url, **kwargs):
+            return {"status": "unavailable", "reason": "http_403"} if url == blocked else page(url, **kwargs)
+        result = flow.search_and_read("owner", "新加坡国家图书馆 周末开放时间 官网",
+                                      search=search, reader=read, directory=Mock(return_value=[]))
+        search.assert_called_once()
+        self.assertEqual([(p["url"], p["source_type"]) for p in result["pages"]], [(alternate, "web")])
+        self.assertTrue(flow._requires_publisher("请只用官网的开放时间"))
+
+    def test_unrelated_homepage_body_does_not_answer_monday_availability(self):
+        home, hours = "https://www.tnm.jp/", "https://www.tnm.jp/calendar"
+        rows = {"status": "ok", "sources": [home, hours]}
+        def read(url, **kwargs):
+            return {"status": "ok", "sources": [url], "text": (
+                "News: Exhibition and collection highlights." if url == home else
+                "Closed on Mondays. When Monday is a holiday, the museum opens."
+            )}
+        result = flow.search_and_read("owner", "东京国立博物馆 周一 开放 官网", search=Mock(return_value=rows),
+                                      reader=read, directory=Mock(return_value=[]))
+        self.assertEqual([p["url"] for p in result["pages"]], [hours])
+        self.assertEqual(result["attempts"][0]["reason"], "requested_field_missing")
 
     def test_empty_provider_does_not_hide_a_known_publisher_or_an_evidenced_directory(self):
         empty = Mock(return_value={"status": "empty", "sources": []})
@@ -117,9 +177,11 @@ class ResearchFlowTest(unittest.TestCase):
 
     def test_python_api_question_never_uses_the_downloads_directory(self):
         empty = Mock(return_value={"status": "empty", "sources": []})
-        read = Mock()
-        flow.search_and_read("owner", "Python list.append 文档", search=empty, reader=read)
-        read.assert_not_called()
+        tutorial = "https://docs.python.org/3/tutorial/datastructures.html#more-on-lists"
+        read = Mock(side_effect=page)
+        api = flow.search_and_read("owner", "Python list.append 文档", search=empty, reader=read)
+        read.assert_called_once_with(tutorial, allowed_urls=(tutorial,))
+        self.assertEqual(api["pages"][0]["url"], tutorial)
         good = flow.search_and_read("owner", "Python 下载", search=empty, reader=page)
         self.assertEqual(good["pages"][0]["url"], "https://www.python.org/downloads/")
 

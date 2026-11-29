@@ -6,7 +6,7 @@ from html.parser import HTMLParser
 from ipaddress import IPv4Address
 import json
 import re
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 
@@ -89,13 +89,17 @@ async def _fetch(url, host):
                                          extensions={"sni_hostname": host}) as page:
                     page.raise_for_status()
                     content_type = page.headers.get("content-type", "").lower()
-                    if content_type.split(";")[0].strip() not in {"text/html", "application/xhtml+xml", "text/plain"}:
+                    if content_type.split(";")[0].strip() not in {"text/html", "application/xhtml+xml", "text/plain", "text/markdown"}:
                         raise ValueError("not an HTML or text page")
                     fragment = unquote(urlsplit(url).fragment.split(":~:", 1)[0])
                     return await _page_text(page, content_type, deadline, fragment)
             except (httpx.ConnectError, httpx.ConnectTimeout):
                 if index + 1 >= min(2, len(addresses)):
                     raise
+
+
+class _CanonicalRedirect(ValueError):
+    pass
 
 
 class _Article(HTMLParser):
@@ -110,9 +114,17 @@ class _Article(HTMLParser):
         self.article_closed = False
         self.fragment = fragment
         self.target_seen = not fragment
+        self.canonical = ""
+        self.refresh = ""
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "link" and "canonical" in (attrs.get("rel") or "").lower().split():
+            self.canonical = attrs.get("href") or ""
+        if tag == "meta" and (attrs.get("http-equiv") or "").lower() == "refresh":
+            match = re.fullmatch(r"\s*0(?:\.0)?\s*;\s*url\s*=\s*(.+?)\s*", attrs.get("content") or "", re.I)
+            if match:
+                self.refresh = match[1].strip("\"'")
         hidden, level = self.stack[-1][1:3] if self.stack else (False, 0)
         role = (attrs.get("role") or "").lower()
         classes = (attrs.get("class") or "").lower().split()
@@ -226,10 +238,15 @@ async def _page_text(page, content_type, deadline, fragment=""):
                 else:
                     chunk = await anext(stream)
             except StopAsyncIteration:
-                if fragment and article is not None:
+                if article is not None and len(raw) < 4096:
                     if decoder is None:
                         article.feed(raw.decode(_codec(raw, content_type), "replace"))
-                    else:
+                    if article.refresh and article.refresh == article.canonical:
+                        raise _CanonicalRedirect(article.refresh)
+                if fragment and article is not None:
+                    if decoder is None and len(raw) >= 4096:
+                        article.feed(raw.decode(_codec(raw, content_type), "replace"))
+                    elif decoder is not None:
                         article.feed(decoder.decode(b"", final=True))
                     article.close()
                     return article.preview(finished=True)[0]
@@ -259,14 +276,35 @@ async def _page_text(page, content_type, deadline, fragment=""):
         await stream.aclose()
 
 
-def read_page(url, *, allowed_urls):
+async def _read_target(url, host, follow_canonical):
+    target, seen = url, {url}
+    for _ in range(3):
+        try:
+            return target, await _fetch(target, host)
+        except (httpx.HTTPStatusError, _CanonicalRedirect) as error:
+            if isinstance(error, _CanonicalRedirect):
+                location = str(error)
+            elif error.response.status_code in {301, 302, 307, 308}:
+                location = error.response.headers.get("location", "")
+            else:
+                raise
+            next_url = urljoin(target, location)
+            if (not follow_canonical or next_url in seen or _allowed_host(next_url, (next_url,)) != host
+                    or urlsplit(next_url).query):
+                raise
+            seen.add(next_url)
+            target = next_url
+    return target, await _fetch(target, host)
+
+
+def read_page(url, *, allowed_urls, follow_canonical=False):
     """Read one exact URL from the caller's current-turn search ledger. Text is tool data."""
     result = {"kind": "read_page", "status": "invalid", "text": "", "sources": [], "trust": "untrusted_external_content"}
     host = _allowed_host(url, allowed_urls)
     if not host:
         return result
     try:
-        result["text"] = asyncio.run(asyncio.wait_for(_fetch(url, host), timeout=10))
+        resolved, result["text"] = asyncio.run(asyncio.wait_for(_read_target(url, host, follow_canonical), timeout=10))
     except (httpx.TimeoutException, TimeoutError):
         return {**result, "status": "unavailable", "reason": "timeout", "text": "读取这个来源时连接或响应超时，未取得网页正文。"}
     except httpx.ConnectError:
@@ -280,5 +318,7 @@ def read_page(url, *, allowed_urls):
         return result
     result["status"] = "ok" if result["text"] else "empty"
     if result["text"]:
-        result["sources"] = [url]
+        result["sources"] = [resolved]
+        if resolved != url:
+            result["requested_url"] = url
     return result

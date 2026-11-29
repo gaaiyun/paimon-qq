@@ -1,0 +1,11 @@
+[Unit]
+Description=Check whether the bound QQ traveller has a pending reminder
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+AccuracySec=10s
+Unit=hermes-qq-paimon-companion.service
+
+[Install]
+WantedBy=timers.target

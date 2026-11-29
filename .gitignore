@@ -1,0 +1,13 @@
+private/
+releases/
+.env
+.env.*
+!.env.example
+*.sqlite*
+*.db*
+*.jsonl
+*.key
+*.pem
+voice-provider.json
+__pycache__/
+*.pyc

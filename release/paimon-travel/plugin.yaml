@@ -1,0 +1,7 @@
+name: paimon-travel
+version: "1.11.0"
+description: "派蒙的 QQ 私聊旅行手账、委托料理、语音、表情和旅行说说。"
+hooks:
+  - pre_gateway_dispatch
+  - pre_llm_call
+  - transform_llm_output

@@ -1,0 +1,12 @@
+Fluent Emoji artwork: Microsoft Corporation, MIT.
+Source: https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc
+The original license is included in LICENSE-MICROSOFT.txt.
+
+Chinese and English emoji names and search annotations: Unicode CLDR, Unicode-3.0.
+Source: https://github.com/unicode-org/cldr-json/tree/7d2b9cb11cec08f4d333ad73209deb3df0711c3b
+The original license is included in LICENSE-UNICODE.txt.
+
+The catalog records the source path, image size and Git blob ID for each original PNG.
+Frequently used Fluent images are packaged in assets. Other catalog images are
+downloaded by their pinned source paths and cached when selected for delivery.
+Fluent images are generic emoji; the project's character artwork lives separately.

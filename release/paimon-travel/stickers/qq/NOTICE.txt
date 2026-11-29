@@ -1,0 +1,13 @@
+QQ system emoji names, IDs, and artwork belong to Tencent. This catalog is for
+the owner's private QQ bot. It contains metadata only. No Tencent image is
+distributed in the package.
+
+The QQNT definitions, original Tencent asset addresses and PNG Git blob IDs
+were cross-referenced against Koishi QFace's synchronized snapshot:
+https://github.com/koishijs/QFace/tree/f040ba23d94dd43f203ec2da75d6ee78a18b1dc4
+Upstream artwork notice: https://github.com/koishijs/QFace#qqnt
+
+Selected images are fetched from wa.qq.com, verified against this catalog,
+cached privately, and sent using QQ's C2C image-message API. They appear as
+images. The channel-only native system-face text markup is not sent in C2C.
+https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html

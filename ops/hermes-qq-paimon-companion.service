@@ -1,0 +1,12 @@
+[Unit]
+Description=Check Paimon's private QQ companion reminders
+After=docker.service
+ConditionPathExists=/srv/paimon-qq-live/data/plugins/paimon-travel/nudge_worker.py
+
+[Service]
+Type=oneshot
+Environment=PAIMON_QQ_CONTAINER=paimon-qq
+ExecStart=/usr/bin/docker exec -e PYTHONDONTWRITEBYTECODE=1 ${PAIMON_QQ_CONTAINER} /opt/hermes/.venv/bin/python /opt/data/plugins/paimon-travel/nudge_worker.py
+TimeoutStartSec=65
+NoNewPrivileges=yes
+PrivateTmp=yes

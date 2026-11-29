@@ -168,7 +168,7 @@ def check(case, result, reply, fixture_count):
             checked = [v for v in checked if original in cited and original in {citation_key(u) for u in v["sources"]}
                        and all(word in text.lower() for word in ("append","extend")
                                for text in (v.get("text",""), final, reply))]
-            checked = [v for v in checked if all(re.search(r"末尾|追加|尾部|末端|到最后|附加|end of|single (?:item|element)", text,re.I)
+            checked = [v for v in checked if all(re.search(r"末尾|追加|尾部|末端|到最后|列表(?:的)?最后|附加|end of|single (?:item|element)", text,re.I)
                        and re.search(r"可迭代|每(?:个|一)|逐[个项]|所有|各个|iterable|all (?:the )?(?:items|elements)", text,re.I)
                        and re.search(r"\[[^\]]*\]|(?:append|extend)\s*\([^)]", text,re.I) for text in (final,reply))]
         elif case == "museumweb":

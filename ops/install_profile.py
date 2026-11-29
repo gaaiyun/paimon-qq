@@ -15,6 +15,7 @@ def install(repo, home, owner):
         raise FileExistsError("Choose a new profile directory")
     config = {
         "model": {"default": "grok-4.7", "provider": "custom"},
+        "agent": {"max_turns": 8},
         "platform_toolsets": {"qqbot": ["paimon_public"], "cli": [], "cron": []},
         "qqbot": {"enabled": True, "dm_policy": "allowlist", "allow_from": [owner], "group_policy": "disabled",
                   "allow_admin_from": [owner], "user_allowed_commands": ["paimon-travel"]},

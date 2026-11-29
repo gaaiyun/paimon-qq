@@ -42,6 +42,9 @@ class PublicLookupTest(unittest.TestCase):
         self.assertEqual(tools._search_terms("故宫博物院开放时间", "故宫博物院这周末的开放时间？"), "故宫博物院 开放时间")
         self.assertIn("最新稳定版", tools._search_terms("Python latest stable release",
                                                    "Python 最近发布的稳定版是哪一个？"))
+        for proposed in ("Python", "Python latest stable version site:python.org"):
+            query = tools._search_terms(proposed, "Python 最近发布的稳定版？请读 Python 官网发布说明。")
+            self.assertTrue(tools.research_tools._PYTHON_RELEASE.search(query), query)
 
     def test_stale_model_quotes_do_not_become_facts(self):
         text = "上证指数约3340点。我目前没有实时联网搜索能力。"
@@ -73,6 +76,20 @@ class PublicLookupTest(unittest.TestCase):
             self.assertEqual(history.previous("owner-a", "今天吃什么？"), ("", ()))
             with patch.object(history, "monotonic", return_value=10**15):
                 self.assertEqual(history.previous("owner-a","刚才第一条"), ("", ()))
+
+    def test_selects_an_actual_ranked_result_from_the_last_search(self):
+        from types import SimpleNamespace
+        media = importlib.import_module(package.__name__ + ".chat_media")
+        pages = importlib.import_module(package.__name__ + ".public_pages")
+        links = ("https://docs.python.org/3/", "https://www.python.org/downloads/")
+        turn = SimpleNamespace(search_urls=links, latest_search_urls=links)
+        with patch.object(media, "bound_public_request", return_value=("owner", "核对官网")), \
+                patch.object(media, "bound_tool_turn", return_value=turn), \
+                patch.object(pages, "read_page", return_value={"status":"empty"}) as read:
+            self.assertEqual(json.loads(tools._run("paimon_read_page", {"source_index": 2}))["status"], "empty")
+            for i in (0, 3, True):
+                self.assertEqual(json.loads(tools._run("paimon_read_page", {"source_index": i}))["status"], "unavailable")
+            read.assert_called_once_with(links[1], allowed_urls=links)
 
     def test_attachment_and_personal_tools_are_scoped(self):
         from types import SimpleNamespace

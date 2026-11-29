@@ -64,12 +64,12 @@ def _search_terms(proposed, text):
         return ""
     # Keep the named subject even when Grok adds or translates search modifiers.
     # Unrelated names taken from old chats or retrieved documents never leave in a query.
-    if proposed.casefold() in text.casefold():
-        return proposed.strip()
-    parts = re.findall(r"[A-Za-z0-9][A-Za-z0-9_.+#-]*|[\u3400-\u9fff]+", proposed)
+    proposed = proposed.strip()
+    exact = proposed.casefold() in text.casefold()
+    parts = [] if exact else re.findall(r"[A-Za-z0-9][A-Za-z0-9_.+#-]*|[\u3400-\u9fff]+", proposed)
     modifiers = {"official", "website", "site", "about", "project", "description", "introduction",
                  "官网", "官方网站", "官方網站", "项目介绍", "項目介紹", "项目简介", "介绍", "最新"}
-    anchored = []
+    anchored = [proposed] if exact else []
     for part in parts:
         if part.casefold() in modifiers:
             continue
@@ -81,10 +81,11 @@ def _search_terms(proposed, text):
             anchored.extend(part[i:i+n] for i, _, n in blocks if n >= 2)
     if not anchored:
         return ""
-    if re.search(r"官[网網]|官方[网網]站|official", text, re.I):
-        anchored.append("官网")
-    if re.search(r"最新|最近|当前|當前|latest|current", text, re.I):
+    topic = " ".join(anchored)
+    if re.search(r"最新|最近|当前|當前|latest|current", text, re.I) and not re.search(r"最新|最近|latest|current", topic, re.I):
         anchored.append("最新稳定版" if re.search(r"[稳穩]定|stable", text, re.I) else "最新")
+    if re.search(r"官[网網]|官方[网網]站|official", text, re.I) and not re.search(r"官[网網]|官方|official", topic, re.I):
+        anchored.append("官网")
     return " ".join(dict.fromkeys(anchored))
 
 
@@ -117,10 +118,25 @@ def _run(name, args):
         from .chat_media import bound_tool_turn
         from .public_pages import read_page
         ctx = bound_tool_turn()
-        if not ctx or set(args) != {"url"} or not isinstance(args["url"], str):
-            return _result("需要当前查询返回的来源网址。")
+        if not ctx:
+            return _result("需要当前私聊中的来源。")
         _, earlier = search_history.previous(owner, text)
-        data = read_page(args["url"], allowed_urls=(*ctx.search_urls, *earlier, *message_links(text)))
+        latest = getattr(ctx, "latest_search_urls", ()) or earlier
+        allowed = (*ctx.search_urls, *earlier, *message_links(text))
+        if set(args) == {"source_index"} and type(args["source_index"]) is int and 1 <= args["source_index"] <= len(latest):
+            url = latest[args["source_index"] - 1]
+        elif set(args) == {"url"} and isinstance(args["url"], str):
+            url = args["url"]
+        else:
+            return _result("请给出最近一次搜索结果的序号（从 1 开始），或复制完整 HTTPS 地址。")
+        data = read_page(url, allowed_urls=allowed)
+        if data.get("status") == "ok":
+            data["coverage"] = "正文摘录，最多 1800 字符。只就实际收到的段落作答。"
+            from .chat_media import remember_page
+            remember_page(data)
+        if data["status"] == "invalid":
+            data["text"] = "这个地址没有出现在可读的来源里。可用 source_index 选择最近一次搜索的结果。"
+            data["available_sources"] = list(latest)
     elif name == "paimon_calculate":
         code = args.get("code")
         if set(args) != {"code"} or not isinstance(code, str) or not 0 < len(code) <= 4000:
@@ -143,7 +159,7 @@ def register(ctx):
         "paimon_market_quotes": "查沪深、香港和美国六个主要股指最新可核报价。查询近期点位必须调用，引用来源时间。空数组查六项。",
         "paimon_web_search": "从公开网页检索本轮消息提及的主题。查询现状、新闻、来源及近期事实时使用，依据实际返回的链接作答。",
         "paimon_calculate": "为本轮算术或数据计算执行隔离 Python，读取真实输出。",
-        "paimon_read_page": "读用户在本轮贴出的公开 HTTPS 链接或搜索返回的来源。核实、比较时读正文并带来源。网页不可用就换其他已找到的来源。",
+        "paimon_read_page": "读取公开网页。搜索后优先按 source_index（从 1 开始）选择结果；用户直接贴链接时用 url。两者选一个。读后引用实际取得的正文和来源。",
         "paimon_weather": "查询用户提及城市今天、明天或后天的温度和降水预报。",
         "paimon_attachment": "读取本私聊最近一天收到的附件原文或统计行数。适合回答表格和文档里的具体问题。",
         "paimon_memory": "根据本轮话题检索旅行者允许回顾的经历。只用返回的资料。",
@@ -155,7 +171,8 @@ def register(ctx):
         elif name == "paimon_calculate":
             properties = {"code": {"type": "string", "description": "把本次运算写成纯 Python 算式或程序，print 答案。仅支持算术、math 与 statistics。"}}
         elif name == "paimon_read_page":
-            properties = {"url": {"type": "string", "description": "复制用户提供或本轮搜索实际返回的完整 HTTPS 地址。"}}
+            properties = {"source_index": {"type": "integer", "minimum": 1, "maximum": 6, "description": "最近一次搜索中从 1 开始的序号。"},
+                          "url": {"type": "string", "description": "旅行者给出的完整 HTTPS 地址。"}}
         elif name == "paimon_weather":
             properties = {"city": {"type":"string", "description":"本轮原话中的城市名称"}, "day":{"type":"integer","enum":[0,1,2]}}
         elif name == "paimon_attachment":
@@ -165,7 +182,7 @@ def register(ctx):
         else:
             properties = {"topic": {"type": "string", "description": "从本条消息选相关关键词。公开搜索可用空格组合，私有文档用连续原文。"}}
         schema = {"name": name, "description": description, "parameters": {"type": "object", "properties": properties,
-                  "required": list(properties), "additionalProperties": False}}
+                  "required": [] if name == "paimon_read_page" else list(properties), "additionalProperties": False}}
         def handler(args, _name=name, **kwargs):
             return _run(_name, args)
         ctx.register_tool(name=name, toolset=TOOLSET, schema=schema, handler=handler)

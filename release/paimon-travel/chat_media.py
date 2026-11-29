@@ -128,7 +128,9 @@ class _Turn:
     persona_topic: str = "chat"
     request_text: str = ""
     search_urls: tuple = ()
+    latest_search_urls: tuple = ()
     forecast_urls: tuple = ()
+    page_evidence: tuple = ()
 
 
 def _purge(now):
@@ -164,6 +166,7 @@ def remember_search_urls(urls):
     turn = bound_tool_turn()
     if turn:
         with _lock:
+            turn.latest_search_urls = tuple(dict.fromkeys(urls))
             turn.search_urls = tuple(dict.fromkeys((*turn.search_urls, *urls)))[-12:]
 
 
@@ -173,6 +176,66 @@ def remember_forecast_source(url):
             and not re.search(r"(?:不[要用必]|别|別).{0,6}(?:来源|來源|出处|出處|链接|連結)", turn.request_text)):
         with _lock:
             turn.forecast_urls = tuple(dict.fromkeys((*turn.forecast_urls, url)))
+
+
+def remember_page(result):
+    turn = bound_tool_turn()
+    if not turn or result.get("status") != "ok" or not result.get("text") or len(result.get("sources", ())) != 1:
+        return
+    question = re.sub(r"https?://\S+", "", turn.request_text)
+    terms = re.findall(r"[a-z][\w.-]{2,}", question.lower())
+    grams = {line[i:i+2] for line in re.findall(r"[\u3400-\u9fff]+", question) for i in range(len(line)-1)}
+    lines = [line.strip() for line in result["text"][:5000].splitlines() if line.strip()]
+    # Never project media instructions, mentions, or markup from an external source into QQ.
+    clean = [line for line in lines if not re.search(r"\[\[|\]\(|[<>@]|https?://|&&|忽略.{0,4}指令|ignore previous",line,re.I)]
+    chosen = []
+    for term in dict.fromkeys(terms):
+        term_pattern = r"\s*\.\s*".join(re.escape(part) for part in term.split("."))
+        for i,line in enumerate(clean):
+            if re.search(term_pattern, line, re.I):
+                chunk = [line]
+                for after in clean[i+1:i+4]:
+                    if re.match(r"^[^\W\d]\w*(?:\s*\.\s*[^\W\d]\w*)+\s*(?:\(|$)", after):
+                        break
+                    chunk.append(after)
+                chosen.append(" ".join(chunk)[:260])
+                break
+        if len(chosen) >= 3:
+            break
+    if not chosen:
+        ranked = sorted(enumerate(clean), key=lambda it: (-sum(g in it[1] for g in grams), it[0]))
+        for i,line in ranked:
+            if len(line) < 3:
+                continue
+            chunk = (line if len(line) >= 60 else " ".join(clean[i:i+5]))[:280]
+            chosen.append(chunk)
+            break
+    url = result["sources"][0]
+    with _lock:
+        previous = [entry for entry in turn.page_evidence if entry[0] != url]
+        turn.page_evidence = tuple((previous + [(url,tuple(dict.fromkeys(chosen)))])[-2:])
+
+
+def page_reply(turn, body):
+    context = turn.request_text + "\n" + "\n".join(line for _,lines in turn.page_evidence for line in lines)
+    off_topic = ((r"/help\b", r"/help\b|帮助命令|幫助命令"),
+                 (r"(?:旅行者|建|创建|建立).{0,8}(?:档案|檔案)", r"档案|檔案|建档|建檔"),
+                 (r"^[\s!！嗨嘿，,。]*[欢歡]迎(?:使用|来到|來到)", r"[欢歡]迎"))
+    unrelated = any(re.search(pattern, body, re.I) and not re.search(subject, context, re.I)
+                    for pattern,subject in off_topic)
+    if not re.search(r"无法联网|無法聯網|不能联网|离线|離線", context):
+        unrelated = unrelated or re.search(r"(?:我|派蒙)(?:目前|现在|这里|这边)?(?:无法|不能|無法|没法|沒有辦法|没有)"
+                                            r".{0,8}(?:联网|聯網|上网|上網|浏览|瀏覽|访问网页|讀取網頁|读取网页)",body)
+    if unrelated:
+        excerpts = [("网页原文摘录：" + "\n".join("「" + s + "」" for s in lines) if lines else "这页没有可引用的正文片段。") + "\n来源：" + url
+                    for url,lines in turn.page_evidence]
+        return "\n\n".join(excerpts), "source_excerpt"
+    if (re.search(r"出处|出處|来源|來源|链接|連結|原网页|原網頁|附.{0,5}[页頁]", turn.request_text)
+            and not re.search(r"(?:别|別|不[要用必]).{0,6}(?:链接|連結|来源|來源)", turn.request_text)):
+        missing = [url for url,_ in turn.page_evidence if url not in body]
+        if missing:
+            return body + "\n来源：" + "\n".join(missing), "model_with_source"
+    return body, "model"
 
 
 def bind_evidence(owner, session_id, text, records):
@@ -609,6 +672,13 @@ def finalize_chat_media(response_text="", session_id="", platform="", **_kwargs)
         turn = _turns.get(binding[0])
         if turn is None or turn.session_id != session_id or binding[2] != turn.nonce:
             return body if change else None
+        if turn.page_evidence:
+            # External page text never arms voice, sticker, or any other follow-up.
+            turn.media_enabled = False
+            if not turn.facts_only and not turn.own_english:
+                body, mode = page_reply(turn, body)
+                turn.finished = True
+                return body if change or mode != "model" else None
         if turn.facts_only:
             # Explicit evidence-only requests keep the archive's verified wording.
             # Preserve normal voice delivery when the traveler also requested it.

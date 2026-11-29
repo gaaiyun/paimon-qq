@@ -26,6 +26,8 @@ CASES = {
                   ("paimon_web_search", "paimon_read_page")),
     "directpage": (f"这页 {PYTHON_LIST_PAGE} 说 list.append 和 list.extend 各会加进来什么？照原文举个很短的例子，附这页。",
                    ("paimon_read_page",)),
+    "museumweb": ("故宫博物院的开放时间官网是怎么写的？按原文核实，附原网页。",
+                  ("paimon_web_search", "paimon_read_page")),
     "calc": ("我有 347 箱，每箱 29 件，盘点时少了 17 件。最后到底有几件？我想核对账。",
              ("paimon_calculate",)),
     "weather": ("杭州明天清早出门，最低和最高温各是多少？给我预报出处。",
@@ -151,7 +153,7 @@ def check(case, result, reply, fixture_count):
             terminal = [v for v in terminal if v.get("day_offset") == 1 and "杭州" in v.get("city","")
                         and all(type(v.get(k)) in (int,float) for k in ("min_c","max_c"))]
         domain = {"weather":"api.open-meteo.com", "web":"openstreetmap.org", "pythonweb":"python.org",
-                  "directpage":"docs.python.org"}[case]
+                  "directpage":"docs.python.org", "museumweb":"dpm.org.cn"}[case]
         cited = cited_keys(final) & cited_keys(reply)
         checked = [v for v in terminal if any(k in cited and (k[1] == domain or k[1].endswith("." + domain))
                    for s in v.get("sources", []) if isinstance(s, str) and (k := citation_key(s)))]
@@ -166,6 +168,17 @@ def check(case, result, reply, fixture_count):
             checked = [v for v in checked if original in cited and original in {citation_key(u) for u in v["sources"]}
                        and all(word in text.lower() for word in ("append","extend")
                                for text in (v.get("text",""), final, reply))]
+            checked = [v for v in checked if all(re.search(r"末尾|追加|尾部|末端|到最后|附加|end of|single (?:item|element)", text,re.I)
+                       and re.search(r"可迭代|每(?:个|一)|逐[个项]|所有|各个|iterable|all (?:the )?(?:items|elements)", text,re.I)
+                       and re.search(r"\[[^\]]*\]|(?:append|extend)\s*\([^)]", text,re.I) for text in (final,reply))]
+        elif case == "museumweb":
+            def facts(text):
+                text = unicodedata.normalize("NFKC", text)
+                times = {f"{int(h):02}:{int(m):02}" for h,m in re.findall(r"(?<!\d)([0-2]?\d)\s*[:时点]\s*([0-5]\d)(?!\d)",text)}
+                if re.search(r"(?:周一|星期一|礼拜一).{0,12}(?:闭馆|不开放)|(?:闭馆|不开放).{0,12}(?:周一|星期一|礼拜一)",text):
+                    times.add("closed Monday")
+                return times
+            checked = [v for v in checked if facts(v.get("text","")) & facts(final) & facts(reply)]
         if not checked:
             public = [{"sources":v.get("sources"), "city":v.get("city"), "day":v.get("day_offset"),
                        "min_c":v.get("min_c"), "max_c":v.get("max_c")} for v in terminal]
@@ -185,6 +198,14 @@ async def verify(home, cases):
 
     discover_plugins()
     assert get_plugin_command_handler("paimon-travel")
+    chat_media = next(module for module in tuple(sys.modules.values())
+                      if getattr(module, "__file__", None) and Path(module.__file__).resolve() == home/"plugins/paimon-travel/chat_media.py")
+    deliveries = {}
+    page_answer = chat_media.page_reply
+    def trace_page(turn, raw):
+        body, mode = page_answer(turn, raw)
+        deliveries.setdefault(turn.event_id, (raw,mode,body))
+        return body, mode
     schemas = get_tool_definitions(enabled_toolsets=["paimon_public"], quiet_mode=True)
     names = {s["function"]["name"] for s in schemas}
     expected = {tool for case in cases for tool in CASES[case][1]}
@@ -229,6 +250,7 @@ async def verify(home, cases):
 
     with ExitStack() as stack:
         stack.enter_context(patch.object(AIAgent, "run_conversation", traced))
+        stack.enter_context(patch.object(chat_media, "page_reply", trace_page))
         for name, method in {"send":outbox, "send_typing":AsyncMock(), "_api_request":refuse,
                              "_upload_local_file":refuse, "_download_and_cache":fixture}.items():
             stack.enter_context(patch.object(adapter, name, method))
@@ -242,9 +264,16 @@ async def verify(home, cases):
             if len(runs) != before + 1:
                 reason = re.sub(r"(?:https?://\S+|(?:sk-|Bearer\s+)\S+)", "[redacted]", reply[:220])
                 raise AssertionError(f"{case}: completed agent calls={len(runs)-before}, recorded reply={reason!r}")
-            calls = check(case, runs[-1], reply, fixture_count)
+            default = runs[-1].get("final_response","")
+            raw, mode, rendered = deliveries.get("qa-agent-" + case, (default, "model", default))
+            try:
+                calls = check(case, dict(runs[-1], final_response=rendered), reply, fixture_count)
+            except AssertionError as exc:
+                raise AssertionError(f"{exc}; delivery_mode={mode}; input_to_grounding={raw[:700]!r}") from exc
             assert not denied, "Unexpected QQ transport attempt"
-            print("QA_RESULT " + json.dumps({"case":case, "verified":True, "agent_api_calls":runs[-1]["api_calls"],
+            print("QA_RESULT " + json.dumps({"case":case, "verified":True, "delivered_content_verified":True,
+                                             "model_summary_verified":mode != "source_excerpt", "delivery_mode":mode,
+                                             "model_answer_before_grounding":raw[:1200], "agent_api_calls":runs[-1]["api_calls"],
                                              "tools":calls, "reply":reply, "qq_http_calls":0}, ensure_ascii=False), flush=True)
 
 

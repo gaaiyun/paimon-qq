@@ -15,8 +15,11 @@ def respond(name, args, owner, text):
     if name == "paimon_weather":
         if set(args) != {"city","day"}:
             return {"status":"invalid","text":"请提供原话中的城市和日期。"}
-        info = companion_tools._weather(args["city"], args["day"], text)
-        return {"status":"ok" if "Open-Meteo" in info else "unavailable","text":info}
+        forecast = companion_tools.forecast(args["city"], args["day"], text)
+        if forecast["status"] == "ok":
+            from .chat_media import remember_forecast_source
+            remember_forecast_source(forecast["sources"][0])
+        return forecast
     if name == "paimon_attachment":
         op = args.get("operation")
         if set(args) != {"operation"} or op not in ("read","count"):

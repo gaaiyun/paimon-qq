@@ -71,6 +71,20 @@ class ChatMediaTest(unittest.IsolatedAsyncioTestCase):
         duplicate = hooks.finalize_chat_media(text, session, "qqbot")
         return context, text if changed is None else changed, duplicate
 
+    async def test_forecast_citation_belongs_only_to_the_requesting_turn(self):
+        self.adapter._allow_from = ["bound"]
+        source = "https://api.open-meteo.com/v1/forecast?latitude=30.25&longitude=120.16"
+        for i, (question, wanted) in enumerate((("杭州明天冷吗？给我出处。",True),
+                                                ("杭州明天冷吗？不用来源链接。",False),
+                                                ("杭州明天冷吗？",False))):
+            event = incoming(question, f"weather-{i}")
+            hooks.capture_chat_turn(event,self.gateway)
+            hooks.chat_media_context("s","bound",question,"qqbot")
+            hooks.remember_forecast_source(source)
+            hooks.remember_forecast_source(source)
+            reply = hooks.finalize_chat_media("最低零度。", "s", "qqbot") or "最低零度。"
+            self.assertEqual(reply.count(source), int(wanted))
+
     async def test_explicit_evidence_only_cannot_merge_two_internships(self):
         event = incoming("我之前做过哪些事？只说有依据的。")
         hooks.capture_chat_turn(event,self.gateway)

@@ -170,6 +170,14 @@ def read_page(url, *, allowed_urls):
     try:
         data, content_type = asyncio.run(asyncio.wait_for(_fetch(url, host), timeout=10))
         result["text"] = _excerpt(data, content_type)
+    except (httpx.TimeoutException, TimeoutError):
+        return {**result, "status": "unavailable", "reason": "timeout", "text": "读取这个来源时连接或响应超时，未取得网页正文。"}
+    except httpx.ConnectError:
+        return {**result, "status": "unavailable", "reason": "connection_failed", "text": "这次未能建立安全连接，未取得网页正文。"}
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        return {**result, "status": "unavailable", "reason": f"http_{status}",
+                "text": f"读取这个来源时收到 HTTP {status}，未取得网页正文。"}
     except (httpx.HTTPError, OSError, ValueError, KeyError, RecursionError):
         result["status"] = "unavailable"
         return result

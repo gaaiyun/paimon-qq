@@ -128,6 +128,7 @@ class _Turn:
     persona_topic: str = "chat"
     request_text: str = ""
     search_urls: tuple = ()
+    forecast_urls: tuple = ()
 
 
 def _purge(now):
@@ -164,6 +165,14 @@ def remember_search_urls(urls):
     if turn:
         with _lock:
             turn.search_urls = tuple(dict.fromkeys((*turn.search_urls, *urls)))[-12:]
+
+
+def remember_forecast_source(url):
+    turn = bound_tool_turn()
+    if (turn and re.search(r"来源|來源|出处|出處|链接|連結|原始数据|原始數據", turn.request_text)
+            and not re.search(r"(?:不[要用必]|别|別).{0,6}(?:来源|來源|出处|出處|链接|連結)", turn.request_text)):
+        with _lock:
+            turn.forecast_urls = tuple(dict.fromkeys((*turn.forecast_urls, url)))
 
 
 def bind_evidence(owner, session_id, text, records):
@@ -614,6 +623,10 @@ def finalize_chat_media(response_text="", session_id="", platform="", **_kwargs)
             reviewed = persona.review(body, turn.persona_topic, voice=turn.voice)
             if reviewed != body:
                 body, change, marker_lines = reviewed, True, set()
+            for url in turn.forecast_urls:
+                if url not in body:
+                    body += "\nOpen-Meteo 预报数据：" + url
+                    change = True
         chosen, reaction = "", "sticker"
         speech = _spoken_reply(body, allow_excerpt=turn.voice or turn.automatic_choice == "speech"
                               or turn.handoff == "breathing")

@@ -1,4 +1,5 @@
 """Bound Hermes tools for public facts and local calculations in the official QQ DM."""
+from difflib import SequenceMatcher
 import json
 import logging
 import re
@@ -27,7 +28,7 @@ _OTHER = re.compile(r"历史|歷史|上周|上週|去年|上月|年初|开盘价
                     r"(?:\d{4}[-/年]|\d{1,2}月\d{1,2}[日号號])|编制|編制|为什么|為什麼|解释|解釋|原理|是什么|是什麼|预测|預測")
 _RESTRICT = re.compile(r"不(?:要|用|必)(?:再)?(?:联网|上网|搜索|搜|查)|别(?:联网|上网|搜|查)|"
                        r"別(?:聯網|上網|搜|查)|不要(?:聯網|上網)|聊天记录|聊天記錄|密码|密碼|口令|"
-                       r"身份证|身份證|密钥|金鑰|验证码|驗證碼|[A-Za-z]:[\\/]|"
+                       r"身份证|身份證|密钥|金鑰|验证码|驗證碼|(?<![A-Za-z0-9_])[A-Za-z]:[\\/]|"
                        r"(?:sk-|ghp_|Bearer )[\w-]{8,}|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|\b1[3-9]\d{9}\b",re.I)
 
 
@@ -51,6 +52,13 @@ def _result(text):
     return json.dumps({"status": "unavailable", "text": text}, ensure_ascii=False)
 
 
+def message_links(text):
+    # Keep the exact link supplied in this message, including its path and query.
+    # The page reader still checks the scheme, DNS addresses, port and TLS.
+    return tuple(link.rstrip(".,;:!?") for link in re.findall(
+        r"""https://[^\s<>"'()\[\]{}，。！？；、（）【】《》「」]+""", text)[:8])
+
+
 def _search_terms(proposed, text):
     if not isinstance(proposed, str) or not 1 <= len(proposed.strip()) <= 240:
         return ""
@@ -61,11 +69,22 @@ def _search_terms(proposed, text):
     parts = re.findall(r"[A-Za-z0-9][A-Za-z0-9_.+#-]*|[\u3400-\u9fff]+", proposed)
     modifiers = {"official", "website", "site", "about", "project", "description", "introduction",
                  "官网", "官方网站", "官方網站", "项目介绍", "項目介紹", "项目简介", "介绍", "最新"}
-    anchored = [part for part in parts if part.casefold() not in modifiers and part.casefold() in text.casefold()]
+    anchored = []
+    for part in parts:
+        if part.casefold() in modifiers:
+            continue
+        if part.casefold() in text.casefold():
+            anchored.append(part)
+        elif re.fullmatch(r"[\u3400-\u9fff]+", part):
+            # A model often joins Chinese keywords which the traveler separated by a sentence.
+            blocks = SequenceMatcher(None, part, text, autojunk=False).get_matching_blocks()
+            anchored.extend(part[i:i+n] for i, _, n in blocks if n >= 2)
     if not anchored:
         return ""
     if re.search(r"官[网網]|官方[网網]站|official", text, re.I):
         anchored.append("官网")
+    if re.search(r"最新|最近|当前|當前|latest|current", text, re.I):
+        anchored.append("最新稳定版" if re.search(r"[稳穩]定|stable", text, re.I) else "最新")
     return " ".join(dict.fromkeys(anchored))
 
 
@@ -85,6 +104,8 @@ def _run(name, args):
     elif name == "paimon_web_search":
         previous, _ = search_history.previous(owner, text)
         term = _search_terms(args.get("topic"), text + " " + previous)
+        if "://" in term:
+            return _result("请直接读取旅行者给出的公开网页地址。")
         if set(args) != {"topic"} or not term:
             return _result("请从本条消息选取原有关键词，用空格组合成检索词。")
         data = research_tools.run_research(owner, "search", term)
@@ -99,7 +120,7 @@ def _run(name, args):
         if not ctx or set(args) != {"url"} or not isinstance(args["url"], str):
             return _result("需要当前查询返回的来源网址。")
         _, earlier = search_history.previous(owner, text)
-        data = read_page(args["url"], allowed_urls=(*ctx.search_urls, *earlier))
+        data = read_page(args["url"], allowed_urls=(*ctx.search_urls, *earlier, *message_links(text)))
     elif name == "paimon_calculate":
         code = args.get("code")
         if set(args) != {"code"} or not isinstance(code, str) or not 0 < len(code) <= 4000:
@@ -122,7 +143,7 @@ def register(ctx):
         "paimon_market_quotes": "查沪深、香港和美国六个主要股指最新可核报价。查询近期点位必须调用，引用来源时间。空数组查六项。",
         "paimon_web_search": "从公开网页检索本轮消息提及的主题。查询现状、新闻、来源及近期事实时使用，依据实际返回的链接作答。",
         "paimon_calculate": "为本轮算术或数据计算执行隔离 Python，读取真实输出。",
-        "paimon_read_page": "读取本轮 web_search 返回的来源网页正文。回答核实、细节或比较问题时先查，再读正文，带上来源链接。",
+        "paimon_read_page": "读用户在本轮贴出的公开 HTTPS 链接或搜索返回的来源。核实、比较时读正文并带来源。网页不可用就换其他已找到的来源。",
         "paimon_weather": "查询用户提及城市今天、明天或后天的温度和降水预报。",
         "paimon_attachment": "读取本私聊最近一天收到的附件原文或统计行数。适合回答表格和文档里的具体问题。",
         "paimon_memory": "根据本轮话题检索旅行者允许回顾的经历。只用返回的资料。",
@@ -134,7 +155,7 @@ def register(ctx):
         elif name == "paimon_calculate":
             properties = {"code": {"type": "string", "description": "把本次运算写成纯 Python 算式或程序，print 答案。仅支持算术、math 与 statistics。"}}
         elif name == "paimon_read_page":
-            properties = {"url": {"type": "string", "description": "本轮搜索实际返回的 HTTPS 来源地址。"}}
+            properties = {"url": {"type": "string", "description": "复制用户提供或本轮搜索实际返回的完整 HTTPS 地址。"}}
         elif name == "paimon_weather":
             properties = {"city": {"type":"string", "description":"本轮原话中的城市名称"}, "day":{"type":"integer","enum":[0,1,2]}}
         elif name == "paimon_attachment":

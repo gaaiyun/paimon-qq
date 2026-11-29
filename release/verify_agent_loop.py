@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 from contextlib import ExitStack
+from html import unescape
 import json
 import os
 from pathlib import Path
@@ -13,12 +14,18 @@ import sys
 import tempfile
 import unicodedata
 from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qsl, urlsplit
 
 
 OWNER = "qa-owner-agent-loop"
+PYTHON_LIST_PAGE = "https://docs.python.org/zh-cn/3/tutorial/datastructures.html"
 CASES = {
     "web": ("OpenStreetMap 的官方网站对这个项目怎么介绍？给我能核对的原网页。",
             ("paimon_web_search", "paimon_read_page")),
+    "pythonweb": ("Python 最近发布的稳定版是哪一个？请读一下 Python 官网的发布说明，按原文核对版本号，给我可打开的来源链接。",
+                  ("paimon_web_search", "paimon_read_page")),
+    "directpage": (f"这页 {PYTHON_LIST_PAGE} 说 list.append 和 list.extend 各会加进来什么？照原文举个很短的例子，附这页。",
+                   ("paimon_read_page",)),
     "calc": ("我有 347 箱，每箱 29 件，盘点时少了 17 件。最后到底有几件？我想核对账。",
              ("paimon_calculate",)),
     "weather": ("杭州明天清早出门，最低和最高温各是多少？给我预报出处。",
@@ -46,7 +53,9 @@ def prepare(source, plugin, home):
                         "allow_from":[OWNER], "allow_admin_from":[OWNER], "user_allowed_commands":["paimon-travel"]})
     (home / "config.yaml").write_text(yaml.safe_dump(fresh, allow_unicode=True), encoding="utf-8")
     shutil.copytree(plugin, home / "plugins/paimon-travel", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    soul = Path(__file__).resolve().parents[1] / "SOUL.md"
+    soul = source / "SOUL.md"
+    if not soul.is_file():
+        soul = Path(__file__).resolve().parents[1] / "SOUL.md"
     if soul.is_file():
         shutil.copyfile(soul, home / "SOUL.md")
     # Select only model settings from dotenv; no real QQ credentials or owner binding enter QA.
@@ -76,6 +85,33 @@ def tool_results(messages):
             if name:
                 outcomes.append((name, value if isinstance(value, dict) else {}))
     return outcomes
+
+
+URL = re.compile(r"""https?://[^\s<>"'\[\]()，。；！？、）]+""", re.I)
+
+
+def citation_key(url):
+    u = urlsplit(unescape(url))
+    if not u.hostname or u.username or u.password:
+        return None
+    try:
+        port = u.port
+    except ValueError:
+        return None
+    return (u.scheme.lower(), u.hostname.lower(), port or (443 if u.scheme.lower() == "https" else 80),
+            u.path or "/", tuple(sorted(parse_qsl(u.query, keep_blank_values=True))))
+
+
+def cited_keys(text):
+    return {key for url in URL.findall(text) if (key := citation_key(url.rstrip(".,;!")))}
+
+
+def has_forecast(text, forecast):
+    plain = unicodedata.normalize("NFKC", URL.sub("", text)).replace("*", "")
+    lo, hi = (rf"(?<![\d.]){re.escape(format(forecast[k], 'g'))}(?![\d.])" for k in ("min_c","max_c"))
+    low_then_high = re.search(lo + r"\s*(?:°?C|°|度|摄氏度)?\s*(?:到|至|[~～–—-])\s*" + hi, plain, re.I)
+    labeled = re.search(r"最低[^\d\n-]{0,10}" + lo, plain) and re.search(r"最高[^\d\n-]{0,10}" + hi, plain)
+    return "杭州" in plain and bool(low_then_high or labeled)
 
 
 def check(case, result, reply, fixture_count):
@@ -109,14 +145,32 @@ def check(case, result, reply, fixture_count):
                           "agent_final":preview(final), "qq_outbox":preview(reply)}
             raise AssertionError("Answer differs from actual tool output: " + json.dumps(diagnostic, ensure_ascii=False))
     else:
-        links = {u.rstrip(".,)") for v in used for u in v.get("sources", []) if isinstance(u, str)}
-        links.update(re.findall(r'https?://[A-Za-z0-9./_?=&%:#-]+', evidence))
-        assert any(u in reply and u in final for u in links), "The source in the recorded reply was absent from tool results"
-        if case == "web":
-            assert "openstreetmap.org" in reply.lower() and "openstreetmap.org" in evidence.lower()
-        else:
-            numbers = set(re.findall(r"(?<!\d)-?\d+(?:\.\d+)?(?=[–—~至℃°])", evidence))
-            assert numbers and any(n in reply for n in numbers) and "杭州" in reply, "Forecast lacks checked temperature or city"
+        # Cite the page actually read, or the forecast actually fetched, in both delivered texts.
+        terminal = [v for n,v in outcomes if n == expected[-1] and v.get("status") == "ok"]
+        if case == "weather":
+            terminal = [v for v in terminal if v.get("day_offset") == 1 and "杭州" in v.get("city","")
+                        and all(type(v.get(k)) in (int,float) for k in ("min_c","max_c"))]
+        domain = {"weather":"api.open-meteo.com", "web":"openstreetmap.org", "pythonweb":"python.org",
+                  "directpage":"docs.python.org"}[case]
+        cited = cited_keys(final) & cited_keys(reply)
+        checked = [v for v in terminal if any(k in cited and (k[1] == domain or k[1].endswith("." + domain))
+                   for s in v.get("sources", []) if isinstance(s, str) and (k := citation_key(s)))]
+        if case == "weather":
+            checked = [v for v in checked if has_forecast(final, v) and has_forecast(reply, v)]
+        elif case == "pythonweb":
+            checked = [v for v in checked if any(ver in final and ver in reply
+                       for ver in re.findall(r"\b3\.\d+\.\d+\b", v.get("text","")))]
+        elif case == "directpage":
+            assert not any(n == "paimon_web_search" for n,v in outcomes), "Direct URL unexpectedly triggered search"
+            original = citation_key(PYTHON_LIST_PAGE)
+            checked = [v for v in checked if original in cited and original in {citation_key(u) for u in v["sources"]}
+                       and all(word in text.lower() for word in ("append","extend")
+                               for text in (v.get("text",""), final, reply))]
+        if not checked:
+            public = [{"sources":v.get("sources"), "city":v.get("city"), "day":v.get("day_offset"),
+                       "min_c":v.get("min_c"), "max_c":v.get("max_c")} for v in terminal]
+            raise AssertionError("Missing checked source or values: " + json.dumps(
+                {"tool":public,"agent_final":final[:1200],"qq_outbox":reply[:1200]}, ensure_ascii=False))
     return observed
 
 

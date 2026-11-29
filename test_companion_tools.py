@@ -8,6 +8,7 @@ from types import ModuleType
 import unittest
 from unittest.mock import patch
 import zipfile
+import httpx
 
 
 package = ModuleType("_paimon_tool_test")
@@ -47,6 +48,23 @@ class CompanionToolsTest(unittest.TestCase):
             self.assertNotIn("苹果", result)
         self.assertIsNone(tools.intent("如果明天下雨呢"))
         self.assertEqual(tools.intent("上海明天要带伞吗"), "weather")
+
+    def test_weather_links_to_the_request_that_produced_the_forecast(self):
+        def respond(request):
+            if request.url.host == "geocoding-api.open-meteo.com":
+                return httpx.Response(200, json={"results":[{"name":"杭州","latitude":30.25,"longitude":120.16}]})
+            self.assertEqual(request.url.params["latitude"], "30.25")
+            self.assertEqual(request.url.params["longitude"], "120.16")
+            daily = {"time":["2026-01-03","2026-01-04"], "temperature_2m_min":[7,0],
+                     "temperature_2m_max":[14,12.7], "precipitation_probability_max":[0,23]}
+            return httpx.Response(200, json={"daily":daily})
+
+        client = httpx.Client(transport=httpx.MockTransport(respond))
+        with patch.object(tools.httpx, "Client", return_value=client):
+            result = tools.forecast("杭州", 1, "杭州明天冷吗？")
+        self.assertEqual((result["city"],result["date"],result["min_c"],result["max_c"]), ("杭州","2026-01-04",0,12.7))
+        self.assertTrue(result["sources"][0].startswith("https://api.open-meteo.com/v1/forecast?"))
+        self.assertIn(result["sources"][0], result["text"])
 
     def test_word_extraction_and_pdf_copy(self):
         data = io.BytesIO()

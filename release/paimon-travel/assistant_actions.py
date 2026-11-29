@@ -36,6 +36,8 @@ def classify(text, owner=None):
     tool = companion_tools.intent(text)
     if tool:
         return "companion_tool", (tool, text)
+    if public_tools.message_links(text):
+        return None
     research = research_tools.classify_research(text)
     if research:
         return "research", research

@@ -70,25 +70,29 @@ def _recent_table(home, owner):
     return "我把你那张补给表翻出来了，按整行去重是" + "、".join(f"{n} {v} 份" for n,v in items[:6]) + "。"
 
 
-def _weather(city, day, question):
+def forecast(city, day, question):
     if not isinstance(city,str) or not re.fullmatch(r"[\u3400-\u9fffA-Za-z· -]{2,48}",city) or city.casefold() not in question.casefold():
-        return "你想查哪座城市的天气？"
+        return {"status":"invalid","text":"你想查哪座城市的天气？"}
     if type(day) is not int or day not in range(3):
-        return "可以查今天、明天或后天，你想看哪一天？"
+        return {"status":"invalid","text":"可以查今天、明天或后天，你想看哪一天？"}
     with httpx.Client(timeout=8, trust_env=False) as client:
         g=client.get("https://geocoding-api.open-meteo.com/v1/search",params={"name":city,"count":5,"language":"zh"})
         g.raise_for_status()
         places=g.json().get("results",[])
         if not places:
-            return "地名库里没找到「"+city+"」，换个城市名试试？"
+            return {"status":"unavailable","text":"地名库里没找到「"+city+"」，换个城市名试试？"}
         place=next((p for p in places if p["name"].casefold()==city.casefold()),places[0])
         r=client.get("https://api.open-meteo.com/v1/forecast",params={"latitude":place["latitude"],"longitude":place["longitude"],"timezone":"auto","forecast_days":3,"daily":"temperature_2m_min,temperature_2m_max,precipitation_probability_max"})
         r.raise_for_status()
         d=r.json()["daily"];lo,hi,rain=(d[k][day] for k in ("temperature_2m_min","temperature_2m_max","precipitation_probability_max"))
         if any(v is None for v in (lo,hi,rain)):
-            return "这次预报缺了一项数据，派蒙还不能判断要不要带伞。"
+            return {"status":"unavailable","text":"这次预报缺了一项数据，派蒙还不能判断要不要带伞。"}
         suggestion="把折叠伞塞进包里吧。" if rain>=40 else "出门前再看一眼天色。"
-        return f"{place['name']}（{place.get('admin1') or place.get('country','')}）{d['time'][day]} 预报 {lo:g}–{hi:g}℃，最高降水概率 {rain}%。{suggestion}\n来源：Open-Meteo https://open-meteo.com/"
+        source = str(r.url)
+        text = (f"{place['name']}（{place.get('admin1') or place.get('country','')}）{d['time'][day]} "
+                f"预报 {lo:g}–{hi:g}℃，最高降水概率 {rain}%。{suggestion}\n来源：Open-Meteo {source}")
+        return {"status":"ok", "city":place["name"], "date":d["time"][day], "day_offset":day,
+                "min_c":lo, "max_c":hi, "sources":[source], "text":text}
 
 
 def _select(question, names):
@@ -141,7 +145,7 @@ def answer(home, owner, kind, question):
         if name=="recent_table":
             detail=_recent_table(home,owner)
         elif name=="city_forecast":
-            return _weather(args["city"],args["day"],question)
+            return forecast(args["city"],args["day"],question)["text"]
         elif name=="current_mood":
             detail=companion_needs.mood_line(folder,owner)
         else:

@@ -39,6 +39,9 @@ class PublicLookupTest(unittest.TestCase):
         self.assertEqual(tools._search_terms("OpenStreetMap official website introduction", text), "OpenStreetMap 官网")
         self.assertEqual(tools._search_terms("OpenStreetMap 官方网站 项目介绍", text), "OpenStreetMap 官网")
         self.assertEqual(tools._search_terms("其他联系人名字",text), "")
+        self.assertEqual(tools._search_terms("故宫博物院开放时间", "故宫博物院这周末的开放时间？"), "故宫博物院 开放时间")
+        self.assertIn("最新稳定版", tools._search_terms("Python latest stable release",
+                                                   "Python 最近发布的稳定版是哪一个？"))
 
     def test_stale_model_quotes_do_not_become_facts(self):
         text = "上证指数约3340点。我目前没有实时联网搜索能力。"
@@ -46,6 +49,20 @@ class PublicLookupTest(unittest.TestCase):
         view = persona.conversation_view(original)
         self.assertNotIn("3340", view[1]["content"])
         self.assertEqual(original[1]["content"], text)
+
+    def test_owner_can_provide_the_page_to_read_directly(self):
+        from types import SimpleNamespace
+        media = importlib.import_module(package.__name__ + ".chat_media")
+        pages = importlib.import_module(package.__name__ + ".public_pages")
+        url = "https://docs.python.org/3/tutorial/?topic=lists"
+        message = f"读一下这个网页（{url}），它怎么介绍列表的？"
+        self.assertEqual(tools.message_links(message), (url,))
+        self.assertTrue(tools._RESTRICT.search(r"请看 G:\private 和网页"))
+        with patch.object(media, "bound_public_request", return_value=("owner", message)), \
+                patch.object(media, "bound_tool_turn", return_value=SimpleNamespace(search_urls=())), \
+                patch.object(pages, "read_page", return_value={"status":"ok"}) as read:
+            self.assertEqual(json.loads(tools._run("paimon_read_page", {"url":url}))["status"], "ok")
+            read.assert_called_once_with(url, allowed_urls=(url,))
 
     def test_search_continuity_is_limited_to_the_bound_chat(self):
         history = importlib.import_module(package.__name__ + ".search_history")

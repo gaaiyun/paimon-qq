@@ -123,6 +123,19 @@ class ResearchTest(unittest.TestCase):
         self.assertIsNone(tools.classify_research("帮我查一下我的培训笔记"))
         self.assertIsNone(tools.classify_research("你能联网搜索吗？"))
 
+    def test_natural_capability_questions_keep_actions_and_quotations_out(self):
+        for text, topic in (
+            ("你好你现在可以干什么了", "overview"), ("派蒙，妳現在可以幹些什麼？", "overview"),
+            ("你现在应该是能联网的吧？", "web"), ("妳現在應該是能聯網的吧？", "web"),
+            ("可不可以上网查资料？", "web"), ("你能發語音嗎？", "voice"), ("你会用语音回答吗", "voice"),
+            ("你能读取附件吗", "file"), ("你可以运行 Python 吗", "code"),
+            ("你能帮我查天气吗", None), ("帮我上网查一下故宫开门时间", None),
+            ("你能给我发条语音吗", None), ("你才说不能联网，怎么回事？", None),
+            ("朋友说「你能联网吗」是什么意思", None), ("能联网吗？顺便查上海天气", None),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(tools.capability_topic(text), topic)
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "kernel sandbox runs on Linux")
     def test_real_calculations(self):
         for request, output in [

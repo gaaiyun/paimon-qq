@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "id": "chiaki",
+  "displayName": "千晶·原版",
+  "version": "1.1.2",
+  "spritesheet": "/sprites/chiaki/spritesheet.webp",
+  "frameWidth": 192,
+  "frameHeight": 208,
+  "columns": 8,
+  "rows": 9,
+  "defaultScale": 0.9,
+  "displayScaleMultiplier": 1.3,
+  "imageRendering": "auto",
+  "framesRoot": "/sprites/chiaki/frames-hd-clean",
+  "frameSources": [
+    {
+      "scale": 2,
+      "root": "/sprites/chiaki/frames-hd-clean",
+      "extension": "png"
+    },
+    {
+      "scale": 3,
+      "root": "/sprites/chiaki/frames-3x",
+      "extension": "webp"
+    }
+  ],
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "idle"
+    },
+    "listening": {
+      "row": 1,
+      "frames": 6,
+      "fps": 6,
+      "frameSet": "listening"
+    },
+    "thinking": {
+      "row": 2,
+      "frames": 8,
+      "fps": 5,
+      "frameSet": "thinking"
+    },
+    "speaking": {
+      "row": 3,
+      "frames": 4,
+      "fps": 7,
+      "frameSet": "speaking"
+    },
+    "dragging": {
+      "row": 4,
+      "frames": 5,
+      "fps": 6,
+      "frameSet": "dragging"
+    },
+    "failed": {
+      "row": 5,
+      "frames": 8,
+      "fps": 5,
+      "frameSet": "failed"
+    },
+    "waiting": {
+      "row": 6,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "waiting"
+    },
+    "working": {
+      "row": 7,
+      "frames": 6,
+      "fps": 8,
+      "frameSet": "working"
+    },
+    "review": {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    }
+  },
+  "idleCycle": [
+    {
+      "row": 0,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "idle"
+    },
+    {
+      "row": 1,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "listening"
+    },
+    {
+      "row": 3,
+      "frames": 4,
+      "fps": 5,
+      "frameSet": "speaking"
+    },
+    {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    }
+  ]
+}

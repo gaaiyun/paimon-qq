@@ -23,8 +23,8 @@ async def verify():
     discover_plugins()
     schemas = get_tool_definitions(enabled_toolsets=["paimon_public"], quiet_mode=True)
     names = sorted(s["function"]["name"] for s in schemas)
-    assert names == ["paimon_attachment","paimon_calculate","paimon_local_document","paimon_market_quotes",
-                     "paimon_memory","paimon_read_page","paimon_weather","paimon_web_search"], names
+    assert names == ["paimon_attachment","paimon_calculate","paimon_export_research","paimon_local_document","paimon_market_quotes",
+                     "paimon_memory","paimon_outing","paimon_read_page","paimon_weather","paimon_web_search"], names
     owner = "qa-owner"
     config = PlatformConfig(enabled=True, extra={"allow_admin_from":["qa-admin"], "allow_from":[owner],
                             "dm_policy":"allowlist", "user_allowed_commands":["paimon-travel"]})

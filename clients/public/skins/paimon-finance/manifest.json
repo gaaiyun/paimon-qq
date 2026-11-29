@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "id": "paimon-finance",
+  "displayName": "星海研判官·金融研究",
+  "version": "1.0.0",
+  "spritesheet": "/sprites/paimon-finance/spritesheet.png",
+  "frameWidth": 296,
+  "frameHeight": 296,
+  "columns": 6,
+  "rows": 9,
+  "defaultScale": 0.62,
+  "imageRendering": "auto",
+  "framesRoot": "/sprites/paimon-finance/frames",
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 6,
+      "fps": 4,
+      "frameSet": "idle"
+    },
+    "listening": {
+      "row": 6,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "waiting"
+    },
+    "thinking": {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    },
+    "speaking": {
+      "row": 3,
+      "frames": 4,
+      "fps": 6,
+      "frameSet": "waving"
+    },
+    "dragging": {
+      "row": 4,
+      "frames": 5,
+      "fps": 7,
+      "frameSet": "jumping"
+    },
+    "working": {
+      "row": 7,
+      "frames": 6,
+      "fps": 8,
+      "frameSet": "running"
+    },
+    "waiting": {
+      "row": 6,
+      "frames": 6,
+      "fps": 4,
+      "frameSet": "waiting"
+    },
+    "failed": {
+      "row": 5,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "failed"
+    },
+    "review": {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    }
+  }
+}

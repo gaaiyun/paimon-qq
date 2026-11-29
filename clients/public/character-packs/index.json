@@ -1,0 +1,469 @@
+{
+  "schemaVersion": 1,
+  "defaultPackId": "paimon",
+  "themes": [
+    {
+      "id": "paimon-research",
+      "displayName": "科研工作台",
+      "accent": "#74c7e9",
+      "accentDeep": "#417fa9"
+    },
+    {
+      "id": "paimon-classic",
+      "displayName": "经典星海",
+      "accent": "#8bbfe7",
+      "accentDeep": "#526fa8"
+    },
+    {
+      "id": "paimon-chef",
+      "displayName": "点心主厨",
+      "accent": "#dfa75f",
+      "accentDeep": "#9f653d"
+    },
+    {
+      "id": "paimon-restored",
+      "displayName": "星海巡游",
+      "accent": "#80c7da",
+      "accentDeep": "#547fa8"
+    },
+    {
+      "id": "paimon-finance",
+      "displayName": "金融研究",
+      "accent": "#60b0a0",
+      "accentDeep": "#376f71"
+    },
+    {
+      "id": "paimon-operator",
+      "displayName": "日常执行",
+      "accent": "#dd9e5c",
+      "accentDeep": "#8f6045"
+    },
+    {
+      "id": "chiaki",
+      "displayName": "千晶·暖珊瑚",
+      "accent": "#d77968",
+      "accentDeep": "#74544d",
+      "surface": "#302725",
+      "surfaceDeep": "#181312",
+      "cream": "#fff6f0",
+      "pearl": "#f8ece7",
+      "gold": "#c99578",
+      "goldLight": "#f2cfbc",
+      "text": "#f8eeea",
+      "subtle": "#d9bbb2"
+    },
+    {
+      "id": "setsuna",
+      "displayName": "雪菜·冬蔷薇",
+      "accent": "#b96f7d",
+      "accentDeep": "#6f4652",
+      "surface": "#27272d",
+      "surfaceDeep": "#15161a",
+      "cream": "#fff7f2",
+      "pearl": "#f2edf0",
+      "gold": "#b99a6b",
+      "goldLight": "#e5cfaa",
+      "text": "#f8f1f2",
+      "subtle": "#cabec4"
+    },
+    {
+      "id": "rin-hsr",
+      "displayName": "凛·宝石绯红",
+      "accent": "#c96f63",
+      "accentDeep": "#713e3d",
+      "surface": "#282423",
+      "surfaceDeep": "#151313",
+      "cream": "#fff7ed",
+      "pearl": "#f3eadb",
+      "gold": "#b99a66",
+      "goldLight": "#ead4a6",
+      "text": "#f8f0e6",
+      "subtle": "#d5c5b2"
+    },
+    {
+      "id": "asuka-eva2",
+      "displayName": "明日香·NERV 红",
+      "accent": "#d94a3d",
+      "accentDeep": "#742a29",
+      "surface": "#282120",
+      "surfaceDeep": "#130f0f",
+      "cream": "#fff4ec",
+      "pearl": "#f5e4dc",
+      "gold": "#d19758",
+      "goldLight": "#f0c58e",
+      "text": "#f9ece7",
+      "subtle": "#d6b6ad"
+    },
+    {
+      "id": "asuka-casual",
+      "displayName": "明日香·夏日浅黄",
+      "accent": "#e5b642",
+      "accentDeep": "#785f2a",
+      "surface": "#26333a",
+      "surfaceDeep": "#121a1e",
+      "cream": "#fff7d6",
+      "pearl": "#edf6f2",
+      "gold": "#e1a338",
+      "goldLight": "#f6d875",
+      "text": "#f8f3df",
+      "subtle": "#c9d8d2"
+    }
+  ],
+  "voiceProfiles": [
+    {
+      "id": "paimon",
+      "displayName": "派蒙",
+      "enginePolicy": "gateway-with-local-fallback"
+    },
+    {
+      "id": "chiaki",
+      "displayName": "千晶",
+      "enginePolicy": "noiz-cloud-first-gptsovits-fallback"
+    },
+    {
+      "id": "setsuna",
+      "displayName": "雪菜（Noiz v2 / SoVITS）",
+      "enginePolicy": "noiz-cloud-first-gptsovits-fallback"
+    },
+    {
+      "id": "rin-hsr",
+      "displayName": "远坂凛（Noiz v2 / SoVITS）",
+      "enginePolicy": "noiz-cloud-first-gptsovits-fallback"
+    },
+    {
+      "id": "asuka-eva2",
+      "displayName": "式波·明日香（Noiz v2 / SoVITS）",
+      "enginePolicy": "noiz-cloud-first-gptsovits-fallback"
+    }
+  ],
+  "packs": [
+    {
+      "id": "paimon",
+      "displayName": "派蒙 · 旅行罗盘",
+      "status": "stable",
+      "enabled": true,
+      "identityPreset": "paimon",
+      "binding": {
+        "skinId": "paimon",
+        "themeId": "paimon-research",
+        "voiceProfile": "paimon"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "公开版采用原创几何罗盘。角色名称属于其相应权利人。"
+      }
+    },
+    {
+      "id": "paimon-classic",
+      "displayName": "经典派蒙",
+      "status": "stable",
+      "enabled": true,
+      "identityPreset": "paimon",
+      "binding": {
+        "skinId": "paimon-classic",
+        "themeId": "paimon-classic",
+        "voiceProfile": "paimon"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Fan-made Paimon asset; distribution rights are not asserted."
+      }
+    },
+    {
+      "id": "paimon-chef",
+      "displayName": "点心主厨·面包拖鞋（实验）",
+      "status": "experimental",
+      "enabled": true,
+      "identityPreset": "paimon",
+      "binding": {
+        "skinId": "paimon-chef",
+        "themeId": "paimon-chef",
+        "voiceProfile": "paimon"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Fan-made Paimon asset; distribution rights are not asserted."
+      }
+    },
+    {
+      "id": "paimon-restored",
+      "displayName": "还原派蒙·星海巡游（实验）",
+      "status": "experimental",
+      "enabled": true,
+      "identityPreset": "paimon",
+      "binding": {
+        "skinId": "paimon-restored",
+        "themeId": "paimon-restored",
+        "voiceProfile": "paimon"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Fan-made Paimon asset; distribution rights are not asserted."
+      }
+    },
+    {
+      "id": "paimon-finance",
+      "displayName": "星海研判官·金融研究（实验）",
+      "status": "experimental",
+      "enabled": true,
+      "identityPreset": "paimon",
+      "binding": {
+        "skinId": "paimon-finance",
+        "themeId": "paimon-finance",
+        "voiceProfile": "paimon"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Fan-made Paimon asset; distribution rights are not asserted."
+      }
+    },
+    {
+      "id": "paimon-operator",
+      "displayName": "星港运营官·日常执行（实验）",
+      "status": "experimental",
+      "enabled": true,
+      "identityPreset": "paimon",
+      "binding": {
+        "skinId": "paimon-operator",
+        "themeId": "paimon-operator",
+        "voiceProfile": "paimon"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Fan-made Paimon asset; distribution rights are not asserted."
+      }
+    },
+    {
+      "id": "chiaki",
+      "displayName": "和泉千晶",
+      "status": "stable",
+      "enabled": true,
+      "binding": {
+        "skinId": "chiaki",
+        "themeId": "chiaki",
+        "voiceProfile": "chiaki"
+      },
+      "skinIds": [
+        "chiaki",
+        "chiaki-formula-coda"
+      ],
+      "copy": {
+        "characterName": "千晶",
+        "title": "和泉千晶",
+        "subtitle": "安静陪伴 · Hermes",
+        "settingsTitle": "千晶设置",
+        "settingsSubtitle": "CHIAKI COMPANION · PRIVATE ROOM",
+        "inputPlaceholder": "和千晶说点什么…（Shift + Enter 换行）",
+        "thinkingLabel": "千晶正在想",
+        "cameraAction": "让千晶看一眼",
+        "cameraPrompt": "请看看这张刚从我的摄像头拍下的照片，用千晶自然、克制的语气告诉我你看到了什么；有值得提醒我的事情也请直接说。",
+        "aboutDescription": "和泉千晶角色桌面伴侣"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Private fan-made character pack based on locally owned game material; no distribution rights are asserted."
+      }
+    },
+    {
+      "id": "setsuna",
+      "displayName": "小木曾雪菜",
+      "status": "stable",
+      "enabled": true,
+      "binding": {
+        "skinId": "setsuna",
+        "themeId": "setsuna",
+        "voiceProfile": "setsuna"
+      },
+      "skinIds": [
+        "setsuna",
+        "setsuna-winter",
+        "setsuna-business",
+        "setsuna-casual-coda"
+      ],
+      "copy": {
+        "characterName": "雪菜",
+        "title": "小木曾雪菜",
+        "subtitle": "温柔陪伴 · Hermes",
+        "settingsTitle": "雪菜设置",
+        "settingsSubtitle": "SETSUNA COMPANION · MUSIC ROOM",
+        "inputPlaceholder": "和雪菜说点什么…（Shift + Enter 换行）",
+        "thinkingLabel": "雪菜正在想",
+        "cameraAction": "让雪菜看一眼",
+        "cameraPrompt": "请观察这张照片，用雪菜温柔、体贴而坦率的语气告诉我你看到了什么；有值得关心或提醒我的事情也请直接说。",
+        "aboutDescription": "小木曾雪菜私人角色桌面伴侣"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Private fan-made character pack; no distribution rights are asserted for the underlying character identity, game IP, or third-party material."
+      }
+    },
+    {
+      "id": "setsuna-winter",
+      "displayName": "小木曾雪菜·深色冬装",
+      "status": "stable",
+      "enabled": true,
+      "binding": {
+        "skinId": "setsuna-winter",
+        "themeId": "setsuna",
+        "voiceProfile": "setsuna"
+      },
+      "copy": {
+        "characterName": "雪菜",
+        "title": "小木曾雪菜",
+        "subtitle": "深冬陪伴 · Hermes",
+        "settingsTitle": "雪菜设置",
+        "settingsSubtitle": "SETSUNA COMPANION · WINTER ROOM",
+        "inputPlaceholder": "和雪菜说点什么…（Shift + Enter 换行）",
+        "thinkingLabel": "雪菜正在想",
+        "cameraAction": "让雪菜看一眼",
+        "cameraPrompt": "请观察这张照片，用雪菜温柔、体贴而坦率的语气告诉我你看到了什么；有值得关心或提醒我的事情也请直接说。",
+        "aboutDescription": "小木曾雪菜深色冬装桌面伴侣"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Private fan-made character pack; no distribution rights are asserted for the underlying character identity, game IP, or third-party material."
+      }
+    },
+    {
+      "id": "rin-hsr",
+      "displayName": "远坂凛·星铁联动（实验）",
+      "status": "experimental",
+      "enabled": true,
+      "binding": {
+        "skinId": "rin-hsr",
+        "themeId": "rin-hsr",
+        "voiceProfile": "rin-hsr"
+      },
+      "copy": {
+        "characterName": "凛",
+        "title": "远坂凛",
+        "subtitle": "优雅研判 · Hermes",
+        "settingsTitle": "凛的设置",
+        "settingsSubtitle": "RIN COMPANION · GEM WORKBENCH",
+        "inputPlaceholder": "和凛说点什么…（Shift + Enter 换行）",
+        "thinkingLabel": "凛正在分析",
+        "cameraAction": "让凛判断一下",
+        "cameraPrompt": "请观察这张照片，用聪慧、克制、可靠的语气说明你看到的内容和需要提醒我的事情。",
+        "aboutDescription": "远坂凛私人角色桌面伴侣"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Private fan-made derivative package; official references and raw training material are kept outside distributable builds."
+      }
+    },
+    {
+      "id": "asuka-eva2",
+      "displayName": "式波·明日香·《破》（实验）",
+      "status": "experimental",
+      "enabled": true,
+      "binding": {
+        "skinId": "asuka-eva2",
+        "themeId": "asuka-eva2",
+        "voiceProfile": "asuka-eva2"
+      },
+      "copy": {
+        "characterName": "明日香",
+        "title": "式波·明日香",
+        "subtitle": "直接陪伴 · Hermes",
+        "settingsTitle": "明日香设置",
+        "settingsSubtitle": "ASUKA COMPANION · NERV DESK",
+        "inputPlaceholder": "和明日香说点什么…（Shift + Enter 换行）",
+        "thinkingLabel": "明日香正在判断",
+        "cameraAction": "让明日香看一眼",
+        "cameraPrompt": "请观察这张照片，用自信、直接但可靠的语气告诉我你看到了什么和需要提醒我的事情。",
+        "aboutDescription": "式波·明日香私人角色桌面伴侣"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Private fan-made derivative package; official references and raw training material are kept outside distributable builds."
+      }
+    },
+    {
+      "id": "asuka-casual",
+      "displayName": "式波·明日香·浅黄夏裙（实验）",
+      "status": "experimental",
+      "enabled": true,
+      "binding": {
+        "skinId": "asuka-casual",
+        "themeId": "asuka-casual",
+        "voiceProfile": "asuka-eva2"
+      },
+      "copy": {
+        "characterName": "明日香",
+        "title": "式波·明日香",
+        "subtitle": "夏日同行 · Hermes",
+        "settingsTitle": "明日香设置",
+        "settingsSubtitle": "ASUKA COMPANION · SUMMER DRESS",
+        "inputPlaceholder": "和明日香说点什么…（Shift + Enter 换行）",
+        "thinkingLabel": "明日香正在判断",
+        "cameraAction": "让明日香看一眼",
+        "cameraPrompt": "请观察这张照片，用自信、直接但可靠的语气告诉我你看到了什么和需要提醒我的事情。",
+        "aboutDescription": "式波·明日香浅黄色夏裙桌面伴侣"
+      },
+      "quality": {
+        "status": "unverified",
+        "checklistVersion": 1
+      },
+      "license": {
+        "assetLicense": "noassertion",
+        "usageScope": "personal-custom-only",
+        "notice": "Private fan-made derivative package; official references and raw training material are kept outside distributable builds."
+      }
+    }
+  ]
+}

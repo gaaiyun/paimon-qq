@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#18152a" />
+    <meta name="description" content="共享同一 Hermes Agent 记忆与工具的多角色客户端" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/paimon-128.png" />
+    <link rel="apple-touch-icon" href="/icons/paimon-256.png" />
+    <title>Hermes 角色伴侣</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div
+      id="boot-status"
+      style="position:fixed;left:12px;right:12px;top:12px;padding:10px;border-radius:8px;background:#2b203f;color:#ffe58f;font:13px/1.5 sans-serif;z-index:99999"
+    >
+      角色伴侣启动中…
+    </div>
+    <script>
+      const showBootError = (message) => {
+        const status = document.getElementById("boot-status");
+        if (status) status.textContent = `角色伴侣启动失败：${message}`;
+      };
+      window.addEventListener("error", (event) => {
+        showBootError(event.message || "未知脚本错误");
+      });
+      window.addEventListener("unhandledrejection", (event) => {
+        showBootError(event.reason?.message || String(event.reason || "未知异步错误"));
+      });
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,5 +1,6 @@
 """On-demand web research and Linux-kernel-isolated CPython for a bound QQ DM."""
 
+from contextvars import ContextVar
 from html import unescape
 from html.parser import HTMLParser
 import json
@@ -8,6 +9,7 @@ import re
 import subprocess
 import sys
 from threading import BoundedSemaphore
+from time import monotonic
 from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 from xml.etree import ElementTree
 
@@ -20,13 +22,21 @@ _SOURCES = re.compile(r"[，,、 ]*(?:请)?(?:带(?:上)?|给(?:出)?|附(?:上)
 _PYTHON_RELEASE = re.compile(r"python\s*(?:3\s*)?(?:的)?(?:现在|目前|最新|最近|刚刚|发布|推出|稳定|正式|的|\s){0,16}版"
                              r"|(?:最新|最近)(?:发布的|的)?\s*python\s*(?:3\s*)?(?:稳定|正式)?版", re.I)
 _POOL = BoundedSemaphore(2)
-_OVERVIEW = re.compile(r"(?:小?派蒙[，, ]*)?(?:你|妳)(?:现在|目前|都|还)*"
-                       r"(?:有(?:什么|哪些)(?:能力|功能|本领)|(?:会|能)(?:做|帮我做)?(?:什么|哪些事|些什么))"
-                       r"(?:呢|呀|啊|[？?。！! ])*")
-_CAPABILITY = re.compile(r"(?:小?派蒙[，, ]*)?(?:所以)?(?:你|妳)(?:现在|現在|到底|真的|是不是|怎么|怎麼|原来|原來)*"
-                         r"(?:不能|能不能|可以|不可以|能|会不会|会|不會|會|有没有|有沒有|并没有|並沒有|沒有|没有)"
-                         r"(?:直接|实际|真正的?|真的|实时)?(?:搜索|联网(?:搜索)?|上网(?:搜索)?|执行代码|运行代码|运行python|读取文件|处理文件)"
-                         r"(?:的?(?:能力|功能|工具))?(?:是|了|吗|嗎|么|麼|啊|呢|吧|嘛|呀|啦|[？?。！! ])*", re.I)
+_SEARCH_DEADLINE = ContextVar("paimon_search_deadline", default=None)
+_USE_RELEASE_INDEX = ContextVar("paimon_use_release_index", default=True)
+_LATEST_LINK = re.compile(br'<a\s+[^>]{0,100}href="(/downloads/release/python-\d+/)"[^>]*>Download Python (3\.\d+\.\d+)</a>')
+_QUESTION_START = r"(?:(?:你好|您好|嗨|哈喽|小?派蒙)[，,！! ]*)*(?:所以)?(?:你|妳)?(?:现在|目前|到底|真的|原来|都|还|已经|应该是|应该|是不是)*"
+_QUESTION_END = r"(?:的?(?:能力|功能|工具))?(?:的|了|是|对|吗|么|啊|呢|吧|嘛|呀|啦|[？?。！!，, ])*"
+_OVERVIEW = re.compile(_QUESTION_START +
+                       r"(?:有(?:什么|哪些|啥)(?:能力|功能|本领)|(?:可以|会|能)(?:帮我)?(?:做|干)?(?:些什么|什么|啥|哪些事))"
+                       + _QUESTION_END)
+_CAPABILITY = re.compile(_QUESTION_START +
+                         r"(?:能不能|能否|不能|可以不可以|可不可以|可以|不可以|能够|能|会不会|不会|会|有没有|并没有|没有|有)"
+                         r"(?:直接|实际|真正的?|真的|实时)?"
+                         r"(?:(?P<web>搜索|联网(?:搜索|查询)?|上网(?:搜索|查资料)?|查(?:公开)?网页)|"
+                         r"(?P<voice>发(?:送)?语音(?:消息|条)?|用语音(?:回答|回复|说话)?|语音(?:回复|回答)?)|"
+                         r"(?P<code>(?:执行|运行)\s*(?:代码|python)\s*)|(?P<file>(?:读取|处理)(?:文件|附件)))"
+                         + _QUESTION_END, re.I)
 _PUBLIC_LOOKUP = re.compile(_PREFIX + r"(?:查一下|查查|查一查|查下|查询|搜搜|搜下|找一找|找一下|找找|找下|帮我查|帮我搜)[：:，, ]*(.*)$", re.I)
 _NO_WEB = re.compile(r"(?:不要|不用|别|无需|禁止|不许)(?:再|去|用|使用)?(?:联网|上网|搜索|外搜|网搜)")
 _PRIVATE_TOPIC = re.compile(
@@ -40,16 +50,27 @@ _VERBS = str.maketrans(dict(pair for pair in (
     "幫帮 請请 煩烦 聯联 網网 運运 執执 碼码 計计 這这 個个 實实 際际 "
     "帶带 來来 處处 鏈链 連连 結结 詢询 穩稳 現现 體体 讀读 轉转 檔档 資资 試试 給给 尋寻 "
     "氣气 聞闻 賽赛 開开 佈布 發发 時时 機机 寫写 閱阅 麼么 會会 還还 領领 "
-    "們们 錄录 郵邮 帳账 號号 驗验 證证 鑰钥 許许 無无 別别 電电 腦脑 裡里 嗎吗"
+    "們们 錄录 郵邮 帳账 號号 驗验 證证 鑰钥 許许 無无 別别 電电 腦脑 裡里 嗎吗 "
+    "應应 該该 語语 條条 幹干 經经 夠够 頁页 說说 話话 復复 覆复 對对 並并 沒没 聲声 聽听 樣样 順顺"
 ).split()))
 
 
+def capability_topic(text):
+    if not isinstance(text, str) or len(text) > 100:
+        return None
+    question = text.strip().translate(_VERBS)
+    if _OVERVIEW.fullmatch(question):
+        return "overview"
+    match = _CAPABILITY.fullmatch(question)
+    return match.lastgroup if match else None
+
+
 def asks_capabilities(text):
-    return isinstance(text, str) and bool(_CAPABILITY.fullmatch(text.strip().translate(_VERBS)))
+    return capability_topic(text) in {"web", "voice", "code", "file"}
 
 
 def asks_overview(text):
-    return isinstance(text, str) and bool(_OVERVIEW.fullmatch(text.strip().translate(_VERBS)))
+    return capability_topic(text) == "overview"
 
 
 def _calculation(request):
@@ -138,15 +159,26 @@ def _public_link(url):
         return False
 
 
-def _get(client, url, params=None, *, limit=1_000_000, headers=None):
-    # Source hosts are fixed; result URLs are for the traveler to open.
-    with client.stream("GET", url, params=params, headers=headers) as response:
+def _get(client, url, params=None, *, limit=1_000_000, headers=None, stop_at=None):
+    # Discovery only contacts fixed hosts. The separate reader verifies every result URL.
+    deadline = _SEARCH_DEADLINE.get()
+    options = {}
+    if deadline is not None:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise ValueError("search budget exhausted")
+        options["timeout"] = min(8, remaining)
+    with client.stream("GET", url, params=params, headers=headers, **options) as response:
         response.raise_for_status()
         data = bytearray()
-        for block in response.iter_bytes():
+        for block in response.iter_bytes(chunk_size=4096 if stop_at else None):
+            if deadline is not None and monotonic() >= deadline:
+                raise ValueError("search budget exhausted")
             data.extend(block)
             if len(data) > limit:
                 raise ValueError("source too large")
+            if stop_at is not None and stop_at.search(data):
+                break
         return bytes(data)
 
 
@@ -241,7 +273,7 @@ def _brave(client, query):
 
 def _ranked_rows(query, rows):
     # A valid RSS item can describe a completely different query.
-    normalized = re.sub(r"什么是|是什么|怎么样|为什么|怎么|如何|哪些|有没有|经过|最近|最新|目前|现在|官方网站|官网|一下|请问",
+    normalized = re.sub(r"什么是|是什么|怎么样|为什么|怎么|如何|哪些|有没有|经过|最近|最新|目前|现在|官方网站|官网|参考资料|一下|请问",
                         " ", query.casefold().translate(_VERBS))
     terms = set()
     groups = []
@@ -267,16 +299,16 @@ def _ranked_rows(query, rows):
         exact_home = homepage and page.path in ("", "/") and bool(terms.intersection((page.hostname or "").split(".")))
         ranked.append((exact_home, len(matched), title_hits, title, link, snippet))
     ranked.sort(key=lambda row: row[:3], reverse=True)
-    sources, lines, titles = [], [], set()
+    sources, candidates, titles = [], [], set()
     for _, _, _, title, link, snippet in ranked:
         if link in sources or title in titles:
             continue
         sources.append(link)
         titles.add(title)
-        lines.append(f"{len(lines) + 1}. {title}\n" + (snippet + "\n" if snippet and snippet != title else "") + link)
-        if len(lines) == 3:
+        candidates.append({"url": link, "title": title, "snippet": snippet})
+        if len(candidates) == 8:
             break
-    return sources, lines
+    return candidates
 
 
 def _search(query):
@@ -292,14 +324,18 @@ def _search(query):
         with httpx.Client(timeout=httpx.Timeout(8, connect=4), follow_redirects=False, trust_env=False,
                           headers={"User-Agent": "PaimonResearch/1.0", "Accept-Encoding": "identity",
                                    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.7"}) as client:
-            if _PYTHON_RELEASE.search(query) and not re.search(r"库|框架|numpy|pandas|django|之前|以前|beta|预览", query, re.I):
-                official = "https://www.python.org/downloads/windows/"
+            if _USE_RELEASE_INDEX.get() and _PYTHON_RELEASE.search(query) and not re.search(r"库|框架|numpy|pandas|django|之前|以前|beta|预览", query, re.I):
+                official = "https://www.python.org/downloads/"
                 try:
-                    page = _get(client, official).decode("utf8")
-                    hit = re.search(r'<a\s+href="(/downloads/release/python-\d+/)">Latest Python 3 Release - Python (\d+\.\d+\.\d+)</a>', page)
-                    if hit:
-                        release = urljoin(official, hit[1])
-                        return _result("search", "ok", f"Python 官网当前列出的最新 Python 3 稳定版是 {hit[2]}。\n发布说明：{release}", [release])
+                    # The current download button precedes the long list of old releases.
+                    page = _get(client, official, headers={"Range": "bytes=0-65535"}, limit=65536, stop_at=_LATEST_LINK)
+                    hit = _LATEST_LINK.search(page)
+                    if hit and hit[1] == b"/downloads/release/python-" + hit[2].replace(b".", b"") + b"/":
+                        release = urljoin(official, hit[1].decode("ascii"))
+                        version = hit[2].decode("ascii")
+                        result = _result("search", "ok", f"Python 官网当前列出的最新 Python 3 稳定版是 {version}。\n发布说明：{release}", [release])
+                        result["candidates"] = [{"url": release, "title": f"Python {version} release", "snippet": ""}]
+                        return result
                 except (httpx.HTTPError, UnicodeError, ValueError):
                     pass
             answered = False
@@ -309,12 +345,17 @@ def _search(query):
             for provider in providers:
                 try:
                     rows = provider(client, query)
-                    sources, lines = _ranked_rows(query, rows)
+                    candidates = _ranked_rows(query, rows)
                 except (httpx.HTTPError, ValueError, ElementTree.ParseError):
                     continue
                 answered = True
-                if lines:
-                    return _result("search", "ok", "查到的相关网页和搜索摘要：\n" + "\n\n".join(lines), sources)
+                if candidates:
+                    lines = [f"{i}. {row['title']}\n" + (row["snippet"] + "\n" if row["snippet"] else "") + row["url"]
+                             for i, row in enumerate(candidates[:3], 1)]
+                    result = _result("search", "ok", "查到的相关网页和搜索摘要：\n" + "\n\n".join(lines),
+                                     [row["url"] for row in candidates[:3]])
+                    result["candidates"] = candidates
+                    return result
             if answered:
                 return _result("search", "empty", "这次没找到与检索主题匹配的网页。")
             return _result("search", "unavailable", "搜索服务这次没有返回可读取的结果。")

@@ -1,0 +1,24 @@
+{
+  "name": "Hermes 角色伴侣",
+  "short_name": "角色伴侣",
+  "description": "共享同一 Hermes Agent 记忆与工具的多角色客户端",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#18152a",
+  "theme_color": "#18152a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/paimon-128.png",
+      "sizes": "128x128",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/paimon-256.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

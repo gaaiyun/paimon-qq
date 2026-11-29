@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "派蒙的公开推荐页",
+  "description": "按站点授权，让已配对的派蒙从推荐页带回公开卡片的标题和链接。",
+  "version": "1.0.0",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAj2onqGZSqv9VMViPhjLnYiWm/oi2ALpnoxmiUU7uW3ivjNW/aC4N7v17CcTepfL1vBLEFV0uilE+luhNWd5m2SriK4AI/wrBPlunUgf7A8xWvCwgucuwght7481iI3h43F9NNMySDgt8BvBiwuNvfDkWx6LLuQRdLSDgZm4PsWY4pBQ2ZEhC+MBP/vg+3jZZMTEGMWmbPx8PV2aXzn4788B6V1vikgTaPhCjUyA5uIV7E/eFXRzAESb07b7qdDB5Rlqvc9V8qG0E4PJ0seTeHu7Pm2XnfHfX2j86kLVATczs6sCMfSV/CAkbzk/C2aU+U4iwUl8o7KBGbKjbl82+aQIDAQAB",
+  "permissions": ["alarms", "idle", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "optional_host_permissions": ["https://www.bilibili.com/*", "https://www.zhihu.com/*", "https://www.xiaohongshu.com/*", "https://www.rednote.com/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "派蒙的公开推荐页", "default_popup": "popup.html"},
+  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:48763"}
+}

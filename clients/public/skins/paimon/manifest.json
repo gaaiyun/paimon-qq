@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "id": "paimon",
+  "displayName": "旅行罗盘",
+  "version": "2.0.0",
+  "spritesheet": "/sprites/paimon/spritesheet.webp",
+  "frameWidth": 192,
+  "frameHeight": 208,
+  "columns": 8,
+  "rows": 9,
+  "defaultScale": 0.7,
+  "imageRendering": "auto",
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "idle"
+    },
+    "listening": {
+      "row": 6,
+      "frames": 6,
+      "fps": 6,
+      "frameSet": "waiting"
+    },
+    "thinking": {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    },
+    "speaking": {
+      "row": 3,
+      "frames": 4,
+      "fps": 7,
+      "frameSet": "waving"
+    },
+    "dragging": {
+      "row": 4,
+      "frames": 5,
+      "fps": 6,
+      "frameSet": "jumping"
+    },
+    "working": {
+      "row": 7,
+      "frames": 6,
+      "fps": 8,
+      "frameSet": "running"
+    },
+    "waiting": {
+      "row": 6,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "waiting"
+    },
+    "failed": {
+      "row": 5,
+      "frames": 8,
+      "fps": 5,
+      "frameSet": "failed"
+    },
+    "review": {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    }
+  },
+  "idleCycle": [
+    {
+      "row": 0,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "idle"
+    },
+    {
+      "row": 3,
+      "frames": 4,
+      "fps": 5,
+      "frameSet": "waving"
+    },
+    {
+      "row": 6,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "waiting"
+    },
+    {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    }
+  ]
+}

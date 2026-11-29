@@ -7,22 +7,36 @@ import re
 from hermes_constants import get_hermes_home
 from . import chat_files, illustration, research_tools, workstation, private_talk, personal_profile
 from .companion_media import deliver
-from . import companion_tools, daily_life, market_quotes, public_tools, search_history
+from . import companion_tools, daily_life, market_quotes, public_tools, research_chat, research_export, search_history
 
 
 def classify(text, owner=None):
+    capability = research_tools.capability_topic(text)
+    if capability:
+        return "companion_tool", (capability, text)
+    if research_chat.asks_web_and_voice_method(text):
+        return "companion_tool", ("web_and_voice_method", text)
     private = private_talk.classify(get_hermes_home() / "paimon-travel", owner, text) if owner else None
     if private:
         return "private", (private, text)
     manage = personal_profile.classify(text)
     if manage:
         return "profile", manage
+    outing = daily_life.browse_request(text)
+    if outing == "previous" and text.strip().rstrip("？?。!！") in {"你为什么挑这条","你为什么选它"}:
+        if not owner or not daily_life.recent_card(get_hermes_home() / "paimon-travel",owner,within=1800):
+            outing = None
+    if outing:
+        return "outing", outing
     work = workstation.classify(text)
     if work:
         return "workstation", work
     reminder = daily_life.reminder_request(text)
     if reminder:
         return "reminder", reminder
+    lookup = research_chat.request(text,owner)
+    if lookup:
+        return "research_chat", lookup
     if re.search(r"然后|然後|再(?:看|查|帮|比較|比较|讀|读|算|总结|告[诉訴])|核[实實]|对照|對照|按原文|查[证證]|看看原文|各自|相比|帮我比较|幫我比較", text):
         # Give the agent one turn to gather evidence and combine tool results.
         if chat_files.request(text) not in {"deduplicate", "pdf_copy"}:
@@ -41,8 +55,6 @@ def classify(text, owner=None):
     research = research_tools.classify_research(text)
     if research:
         return "research", research
-    if research_tools.asks_capabilities(text):
-        return "tools", None
     prompt = illustration.classify(text)
     if prompt:
         return "illustration", prompt
@@ -54,19 +66,20 @@ async def run(adapter, owner, event, action):
             or getattr(adapter, "_allow_from", []) != [owner] or not adapter._is_dm_intake_allowed(owner)):
         return "这项操作只在已绑定的私聊里可用。"
     kind, payload = action
+    if kind == "outing":
+        return await asyncio.to_thread(daily_life.browse,get_hermes_home() / "paimon-travel",owner,event,payload)
+    if kind == "research_chat":
+        return await research_chat.run(adapter,owner,event,payload)
     if kind == "market_quotes":
+        ticket = research_export.begin(owner,owner,event)
         result = await asyncio.to_thread(market_quotes.fetch_market_quotes, payload or None)
+        research_export.record(owner,owner,event,result,ticket=ticket)
         logging.getLogger(__name__).info("QQ market lookup status=%s rows=%d", result["status"], len(result["quotes"]))
         return result["text"]
     if kind == "reminder":
         return await asyncio.to_thread(daily_life.manage_reminder, get_hermes_home() / "paimon-travel", owner, event, payload)
     if kind == "companion_tool":
         return await asyncio.to_thread(companion_tools.answer, get_hermes_home(), owner, *payload)
-    if kind == "tools":
-        bridge = "启用电脑桥接后，可以读你授权目录里的文档摘录。" if workstation.enabled() else ""
-        return ("可以呀。这个私聊能实际联网搜公开网页并附来源，也能运行 Python 并贴出输出。"
-                + bridge + "你可以直接把 TXT、Markdown、CSV、TSV 发在这里。"
-                "CSV 或 TSV 我还能统计、整行去重，把处理好的文件发回来。")
     if kind == "chat_file":
         from gateway.platforms.base import get_document_cache_dir
         op, new_name, stamp = payload
@@ -86,9 +99,9 @@ async def run(adapter, owner, event, action):
         return await workstation.execute(get_hermes_home(), owner, event, payload)
     if kind == "research":
         op, arg = payload
-        result = await asyncio.to_thread(research_tools.run_research, owner, op, arg)
         if op == "search":
-            search_history.record(owner, arg, result.get("sources", []))
+            return await research_chat.run(adapter,owner,event,("search",arg,arg,False))
+        result = await asyncio.to_thread(research_tools.run_research, owner, op, arg)
         return result["text"]
     if kind == "illustration":
         try:

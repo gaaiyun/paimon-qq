@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "id": "paimon-classic",
+  "displayName": "经典派蒙",
+  "version": "1.0.0",
+  "spritesheet": "/sprites/paimon/spritesheet.png",
+  "frameWidth": 192,
+  "frameHeight": 208,
+  "columns": 8,
+  "rows": 9,
+  "defaultScale": 0.7,
+  "imageRendering": "pixelated",
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 6,
+      "fps": 5
+    },
+    "listening": {
+      "row": 6,
+      "frames": 6,
+      "fps": 6
+    },
+    "thinking": {
+      "row": 8,
+      "frames": 6,
+      "fps": 5
+    },
+    "speaking": {
+      "row": 3,
+      "frames": 4,
+      "fps": 7
+    },
+    "dragging": {
+      "row": 4,
+      "frames": 5,
+      "fps": 6
+    },
+    "working": {
+      "row": 7,
+      "frames": 6,
+      "fps": 8
+    },
+    "waiting": {
+      "row": 6,
+      "frames": 6,
+      "fps": 5
+    },
+    "failed": {
+      "row": 5,
+      "frames": 8,
+      "fps": 5
+    },
+    "review": {
+      "row": 8,
+      "frames": 6,
+      "fps": 5
+    }
+  },
+  "idleCycle": [
+    {
+      "row": 0,
+      "frames": 6,
+      "fps": 5
+    },
+    {
+      "row": 3,
+      "frames": 4,
+      "fps": 5
+    },
+    {
+      "row": 6,
+      "frames": 6,
+      "fps": 5
+    },
+    {
+      "row": 8,
+      "frames": 6,
+      "fps": 5
+    }
+  ]
+}

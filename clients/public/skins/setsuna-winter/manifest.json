@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "id": "setsuna-winter",
+  "displayName": "雪菜·冬日外套",
+  "version": "2.0.0",
+  "spritesheet": "/sprites/setsuna-winter/spritesheet.webp",
+  "frameWidth": 192,
+  "frameHeight": 208,
+  "columns": 8,
+  "rows": 9,
+  "defaultScale": 0.76,
+  "displayScaleMultiplier": 1.0,
+  "motionEmphasis": 1.35,
+  "imageRendering": "auto",
+  "framesRoot": "/sprites/setsuna-winter/frames-hd",
+  "frameSources": [
+    {
+      "scale": 2,
+      "root": "/sprites/setsuna-winter/frames-hd",
+      "extension": "png"
+    },
+    {
+      "scale": 3,
+      "root": "/sprites/setsuna-winter/frames-3x",
+      "extension": "webp"
+    }
+  ],
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 6,
+      "fps": 4,
+      "frameSet": "idle"
+    },
+    "listening": {
+      "row": 1,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "listening"
+    },
+    "thinking": {
+      "row": 2,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "thinking"
+    },
+    "speaking": {
+      "row": 3,
+      "frames": 6,
+      "fps": 6,
+      "frameSet": "speaking"
+    },
+    "dragging": {
+      "row": 4,
+      "frames": 6,
+      "fps": 7,
+      "frameSet": "dragging"
+    },
+    "failed": {
+      "row": 5,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "failed"
+    },
+    "waiting": {
+      "row": 6,
+      "frames": 6,
+      "fps": 4,
+      "frameSet": "waiting"
+    },
+    "working": {
+      "row": 7,
+      "frames": 6,
+      "fps": 8,
+      "frameSet": "working"
+    },
+    "review": {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    }
+  },
+  "idleCycle": [
+    {
+      "row": 0,
+      "frames": 6,
+      "fps": 4,
+      "frameSet": "idle"
+    },
+    {
+      "row": 6,
+      "frames": 6,
+      "fps": 4,
+      "frameSet": "waiting"
+    },
+    {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('Stage','Register','Unregister')][string]$Action,
-      [Parameter(Mandatory)][ipaddress]$ServerAddress,
+param([Parameter(Mandatory)][ValidateSet('Stage','Register','Unregister','Upgrade')][string]$Action,
+      [ipaddress]$ServerAddress,
       [string]$TrustedHosts=(Join-Path ([Environment]::GetFolderPath('UserProfile')) '.ssh/known_hosts'))
 $ErrorActionPreference = 'Stop'
 $runtime = if ($env:PAIMON_BRIDGE_HOME) {
@@ -58,6 +58,7 @@ function Ensure-Folder([string]$Path) {
 }
 function Copy-Exact([string]$Source,[string]$Dest) {
     if (Test-Path -LiteralPath $Dest) {
+        if ((Get-Item -Force -LiteralPath $Dest).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected runtime link.' }
         $newHash=(Get-FileHash -LiteralPath $Source).Hash
         $oldHash=(Get-FileHash -LiteralPath $Dest).Hash.ToLowerInvariant()
         if ($newHash -ne $oldHash) {
@@ -66,6 +67,12 @@ function Copy-Exact([string]$Source,[string]$Dest) {
                      'workstation.py'=@('202f41fe5165f01ce6bb6853d3eabfe918e506cf1fd8435876c2404b55820367','3616a8b514a8ce3a6d9ff161fbbe466de577d50942bd7338adb29359fd145fad')}
             $prior['windows_worker.py'] += 'd22b887e27f713b0622da3d6a58e7e274b03c7cd2ebdfa77e1efafa8673df800'
             $prior['workstation.py'] += '1161c269ba10a0cf7f46e4434c9924e8ac2e53f9b7938deb45adcc8839961e41'
+            $prior['windows_worker.py'] += 'ac8ada7f7dd0beb786d9563580894e74232d13048c17a10792e7863111f64c26','5cba1f3bb3728691c23263da55b43702434070116c8f3ea558230322bd5352f0'
+            $prior['workstation.py'] += '9c15bcd38342b9abf4b7973609e8ff88ee57d75589086c99c149d9af1451a155','9e3b9911b2992c37a097c8ff313efac7182a27b2b1695f03c0dd6afd89fafbce'
+            $prior['workstation.py'] += '17bb2cd16c1f49a6b27dc1fed698529c2d5f5926bac669bdc6ba58665f7ab5f9','8488ae437a5949423691956c6f4ae2fde580ed90a48ae418235bc1e48743bcd4'
+            $prior['windows_worker.py'] += '34ba27433c89d0a977598f585df6f812582884b9d55684a9874f4e2672f0a27a','27be26c2671a614d401a5dee707d91e987b234862f07ac6dc0a16b94f1d1f5fb'
+            $prior['background.js'] = @('6b884cd4d0ca04ea627557e812e85d832bdfdfa7cbbb3a5be7741b2019819213','5e403ba899397059f7b05f339697770a523e63e6408f093eb8a308fcd94ee683')
+            $prior['popup.html'] = @('831062f891b7165bc997d716fc1b0bb7e6578592099f3f13a9f86e08b934cd44','40db8dc19e8079fd5dbfe8ba1d97f4a8a65adcf323c9092dc6486b9c404fb4a8')
             if ($oldHash -notin $prior[[IO.Path]::GetFileName($Dest)]) { throw 'Unexpected existing installed file.' }
             $backup=Join-Path $runtime ("state/"+[IO.Path]::GetFileName($Dest)+"-"+$oldHash+".previous")
             if (!(Test-Path -LiteralPath $backup)) { Copy-Item -LiteralPath $Dest -Destination $backup }
@@ -79,6 +86,54 @@ function Copy-Exact([string]$Source,[string]$Dest) {
         Copy-Item -LiteralPath $Source -Destination $Dest
     }
 }
+function Prepare-OptionalEdge {
+    $dir = Join-Path $runtime 'edge-extension'
+    Ensure-Folder $dir
+    Ensure-Folder (Join-Path $runtime 'private')
+    $pairFile = Join-Path $runtime 'private/edge-channel.token'
+    if (!(Test-Path -LiteralPath $pairFile)) {
+        $bytes = [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+        $out = [IO.File]::Open($pairFile, 'CreateNew', 'Write', 'None')
+        try { $out.Write([Text.Encoding]::ASCII.GetBytes([Convert]::ToHexString($bytes).ToLowerInvariant())) } finally { $out.Dispose() }
+    }
+    if ((Get-Item -Force -LiteralPath $pairFile).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected pairing file.' }
+    $pair = [IO.File]::ReadAllText($pairFile)
+    if ($pair -cnotmatch '^[a-f0-9]{64}$') { throw 'Unexpected existing pairing.' }
+    foreach ($name in @('manifest.json','background.js','extract.js','popup.html','popup.js','settings.js')) {
+        Copy-Exact (Join-Path "$PSScriptRoot/edge-extension" $name) (Join-Path $dir $name)
+    }
+    $paired = Join-Path $dir 'pairing.js'
+    $code = 'const PAIMON_PAIR = "' + $pair + '";'
+    if (!(Test-Path -LiteralPath $paired)) {
+        $out = [IO.File]::Open($paired, 'CreateNew', 'Write', 'None')
+        try { $out.Write([Text.Encoding]::ASCII.GetBytes($code)) } finally { $out.Dispose() }
+    }
+    if (((Get-Item -Force -LiteralPath $paired).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        [IO.File]::ReadAllText($paired) -cne $code) { throw 'Browser and bridge pairing differ.' }
+    Write-Output "OPTIONAL_EDGE_FOLDER=$dir"
+}
+if ($Action -eq 'Upgrade') {
+    $members = [ordered]@{'public_feeds.py'='../release/paimon-travel/public_feeds.py'
+                           'edge_channel.py'='edge_channel.py'
+                           'workstation.py'='../release/paimon-travel/workstation.py'; 'windows_worker.py'='windows_worker.py'}
+    foreach ($folder in @($runtime, "$runtime/app", "$runtime/state")) {
+        if (!(Test-Path -LiteralPath $folder -PathType Container)) { throw 'No existing installation.' }
+        Ensure-Folder $folder
+    }
+    $task = Get-ScheduledTask -TaskName $taskName
+    $worker = Join-Path $runtime 'app/windows_worker.py'
+    if ($task.Actions.Execute -ne (Get-Command pythonw.exe).Source -or $task.Actions.Arguments -ne ('-B "' + $worker + '"') -or
+        $task.Principal.RunLevel -ne 'Limited') { throw 'Unexpected bridge task.' }
+    foreach ($name in $members.Keys) {
+        $dest = Join-Path $runtime ('app/' + $name)
+        if ($name -notin @('public_feeds.py', 'edge_channel.py') -and !(Test-Path -LiteralPath $dest -PathType Leaf)) { throw 'Missing installed module.' }
+        Copy-Exact (Join-Path $PSScriptRoot $members[$name]) $dest
+    }
+    Prepare-OptionalEdge
+    Write-Output 'BRIDGE_CODE_VERIFIED files=4'
+    return
+}
+if (!$ServerAddress) { throw 'Stage requires the address of your own server (-ServerAddress).' }
 Ensure-Folder $runtime
 $sid = '*' + $identity.User.Value
 & icacls.exe $runtime /inheritance:r /grant:r ("${sid}:(OI)(CI)F") '*S-1-5-18:(OI)(CI)F' | Out-Null
@@ -95,6 +150,9 @@ Ensure-Folder $indexFolder
 & icacls.exe $indexFolder /inheritance:r /grant:r ("${sid}:(OI)(CI)F") '*S-1-5-18:(OI)(CI)F' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Document index privacy setup failed.' }
 Copy-Exact (Join-Path $PSScriptRoot 'local_documents.py') (Join-Path $runtime 'app/local_documents.py')
+Copy-Exact (Join-Path $PSScriptRoot 'edge_channel.py') (Join-Path $runtime 'app/edge_channel.py')
+Prepare-OptionalEdge
+Copy-Exact (Join-Path $PSScriptRoot '../release/paimon-travel/public_feeds.py') (Join-Path $runtime 'app/public_feeds.py')
 Copy-Exact (Join-Path $PSScriptRoot 'windows_worker.py') (Join-Path $runtime 'app/windows_worker.py')
 Copy-Exact (Join-Path $PSScriptRoot '../release/paimon-travel/workstation.py') (Join-Path $runtime 'app/workstation.py')
 $device = Join-Path $runtime 'private/device'

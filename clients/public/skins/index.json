@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "skins": [
+    {
+      "id": "paimon",
+      "displayName": "旅行罗盘",
+      "manifest": "/skins/paimon/manifest.json",
+      "preview": "/sprites/paimon/spritesheet.webp"
+    },
+    {
+      "id": "paimon-classic",
+      "displayName": "经典派蒙",
+      "manifest": "/skins/paimon-classic/manifest.json",
+      "preview": "/sprites/paimon/spritesheet.png"
+    },
+    {
+      "id": "paimon-chef",
+      "displayName": "点心主厨·面包拖鞋",
+      "manifest": "/skins/paimon-chef/manifest.json",
+      "preview": "/sprites/paimon-chef/frames/waving/00.png"
+    },
+    {
+      "id": "paimon-restored",
+      "displayName": "还原派蒙·星海巡游",
+      "manifest": "/skins/paimon-restored/manifest.json",
+      "preview": "/sprites/paimon-restored/frames/waving/00.png"
+    },
+    {
+      "id": "paimon-finance",
+      "displayName": "星海研判官·金融研究",
+      "manifest": "/skins/paimon-finance/manifest.json",
+      "preview": "/sprites/paimon-finance/frames/review/00.png"
+    },
+    {
+      "id": "paimon-operator",
+      "displayName": "星港运营官·日常执行",
+      "manifest": "/skins/paimon-operator/manifest.json",
+      "preview": "/sprites/paimon-operator/frames/idle/03.png"
+    },
+    {
+      "id": "chiaki",
+      "displayName": "千晶·原版",
+      "manifest": "/skins/chiaki/manifest.json",
+      "preview": "/sprites/chiaki/frames/idle/00.png"
+    },
+    {
+      "id": "chiaki-formula-coda",
+      "displayName": "成年千晶·公式书成熟装",
+      "manifest": "/skins/chiaki-formula-coda/manifest.json",
+      "preview": "/sprites/chiaki-formula-coda/frames-hd/idle/00.png"
+    },
+    {
+      "id": "setsuna",
+      "displayName": "雪菜·原版",
+      "manifest": "/skins/setsuna/manifest.json",
+      "preview": "/sprites/setsuna/frames-hd/idle/00.png"
+    },
+    {
+      "id": "setsuna-winter",
+      "displayName": "雪菜·冬日外套",
+      "manifest": "/skins/setsuna-winter/manifest.json",
+      "preview": "/sprites/setsuna-winter/frames-hd/idle/00.png"
+    },
+    {
+      "id": "setsuna-business",
+      "displayName": "雪菜·深蓝职业装",
+      "manifest": "/skins/setsuna-business/manifest.json",
+      "preview": "/sprites/setsuna-business/frames-hd/idle/00.png"
+    },
+    {
+      "id": "setsuna-casual-coda",
+      "displayName": "成年雪菜·Coda 日常装",
+      "manifest": "/skins/setsuna-casual-coda/manifest.json",
+      "preview": "/sprites/setsuna-casual-coda/frames-hd/idle/00.png"
+    },
+    {
+      "id": "rin-hsr",
+      "displayName": "远坂凛·星铁联动（实验）",
+      "manifest": "/skins/rin-hsr/manifest.json",
+      "preview": "/sprites/rin-hsr/frames-hd/idle/00.png"
+    },
+    {
+      "id": "asuka-eva2",
+      "displayName": "式波·明日香·《破》（实验）",
+      "manifest": "/skins/asuka-eva2/manifest.json",
+      "preview": "/sprites/asuka-eva2/frames-hd/idle/00.png"
+    },
+    {
+      "id": "asuka-casual",
+      "displayName": "式波·明日香·浅黄夏裙（实验）",
+      "manifest": "/skins/asuka-casual/manifest.json",
+      "preview": "/sprites/asuka-casual/frames-hd/idle/00.png"
+    }
+  ]
+}

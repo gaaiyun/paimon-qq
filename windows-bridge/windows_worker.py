@@ -19,6 +19,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 import workstation
 import local_documents
+import edge_channel
 
 
 RUNTIME = Path(__file__).resolve().parent.parent
@@ -29,6 +30,7 @@ _DOC = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _last_status = ("",0.0)
 _last_failure = ""
 _last_connected = 0
+_edge_server = None
 
 
 def worker_status(phase):
@@ -214,6 +216,17 @@ def handle(base, job, state_dir=None, index_dir=None):
         try:
             if job["kind"] == "lookup":
                 status, result, sha = "done",json.dumps(local_documents.lookup(index_dir or local_documents.INDEX_STATE,job["payload"]),ensure_ascii=False),""
+            elif job["kind"] == "public_cards":
+                site = job["payload"]
+                edge = _edge_server.channel.ask(site) if _edge_server else None
+                cards, reason = (edge, "edge") if edge else workstation.public_feeds.fetch(site)
+                if cards:
+                    packet = {"via":"edge","cards":cards[:3]} if reason == "edge" else cards[:3]
+                    result = json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+                    workstation.decode_cards(site, result)
+                    status, sha = "done", ""
+                else:
+                    status, result, sha = "failed", reason if workstation.card_failure(reason) else "unavailable", ""
             else:
                 status, result, sha = perform(base, db, job)
         except (OSError, ValueError, sqlite3.Error):
@@ -276,6 +289,10 @@ def session():
 
 
 if __name__ == "__main__":
+    try:
+        _edge_server = edge_channel.start(RUNTIME)
+    except (OSError, ValueError):
+        pass  # The anonymous public reader also runs without the optional paired extension.
     retry_delay=8
     while True:
         began=time.monotonic()

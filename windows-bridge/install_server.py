@@ -56,25 +56,33 @@ def new_file(path, content, mode):
 
 
 def upgrade_code(sources):
-    """Refresh only the two installed modules. Keep the authorized key, shell and ACL untouched."""
-    expected = {"queue_rpc.py":"aa7e415a6ae5ae7ef841766cca51bf82041a21c4559617021fd4ed24be314665",
-                "workstation.py":"3616a8b514a8ce3a6d9ff161fbbe466de577d50942bd7338adb29359fd145fad"}
+    """Upgrade previously shipped queue code and install the fixed public-feed reader."""
+    expected = {"queue_rpc.py":{"aa7e415a6ae5ae7ef841766cca51bf82041a21c4559617021fd4ed24be314665",
+                                "5c493ea6fb109aed6ba88f7fa1adef36721c6da437a328867a0d63ea5dc7f4f0", "886f005cea1b5e57e7098504c2e63cf6b6c02b24e7ff16762b119e8f031be14f"},
+                "workstation.py":{"3616a8b514a8ce3a6d9ff161fbbe466de577d50942bd7338adb29359fd145fad",
+                                  "9c15bcd38342b9abf4b7973609e8ff88ee57d75589086c99c149d9af1451a155", "9e3b9911b2992c37a097c8ff313efac7182a27b2b1695f03c0dd6afd89fafbce",
+                                  "17bb2cd16c1f49a6b27dc1fed698529c2d5f5926bac669bdc6ba58665f7ab5f9", "8488ae437a5949423691956c6f4ae2fde580ed90a48ae418235bc1e48743bcd4"},
+                "public_feeds.py":set()}
     if set(sources)!=set(expected) or CODE.resolve()!=CODE or CODE.stat().st_uid!=0:
         raise ValueError("invalid RPC upgrade target")
     staged = []
     for name in sorted(expected):
         dst=CODE/name
-        if dst.is_symlink() or dst.stat().st_uid!=0 or dst.stat().st_mode&0o777!=0o644:
+        if dst.is_symlink() or (dst.exists() and (dst.stat().st_uid!=0 or dst.stat().st_mode&0o777!=0o644)):
             raise ValueError("unexpected installed RPC permissions")
         content=base64.b64decode(sources[name],validate=True)
         compile(content,name,"exec")
-        old=dst.read_bytes()
+        old=dst.read_bytes() if dst.exists() else None
         if old==content:continue
-        digest=hashlib.sha256(old).hexdigest()
-        if digest!=expected[name]:raise ValueError("unexpected installed RPC revision")
-        backup=CODE/(name+"."+digest+".previous")
-        new_file(backup,old,0o600)
-        if backup.read_bytes()!=old:raise RuntimeError("RPC backup differs")
+        backup=None
+        if old is not None:
+            digest=hashlib.sha256(old).hexdigest()
+            if digest not in expected[name]:raise ValueError("unexpected installed RPC revision")
+            backup=CODE/(name+"."+digest+".previous")
+            new_file(backup,old,0o600)
+            if backup.read_bytes()!=old:raise RuntimeError("RPC backup differs")
+        elif name!="public_feeds.py":
+            raise ValueError("required installed module missing")
         with tempfile.NamedTemporaryFile(dir=str(CODE),prefix="lookup-stage-",delete=False) as tmp:
             tmp.write(content)
             tmp_path=Path(tmp.name)
@@ -86,13 +94,16 @@ def upgrade_code(sources):
         for dst,tmp,backup in staged:
             os.replace(str(tmp),str(dst));completed.append((dst,backup))
     except BaseException:
-        for dst,backup in completed:
+        for dst,backup in reversed(completed):
+            if backup is None:
+                dst.unlink()
+                continue
             with tempfile.NamedTemporaryFile(dir=str(CODE),prefix="rpc-restore-",delete=False) as tmp:
                 tmp.write(backup.read_bytes())
             os.chmod(tmp.name,0o644)
             os.replace(tmp.name,str(dst))
         raise
-    print("RPC_UPGRADE_OK files={} verified_backups={} ACL_and_device_key_untouched=true".format(len(expected),len(staged)))
+    print("RPC_UPGRADE_OK files={} verified_backups={} ACL_and_device_key_untouched=true".format(len(expected),sum(bool(row[2]) for row in staged)))
 
 
 def provision(data):
@@ -100,7 +111,7 @@ def provision(data):
     public = data["public"].strip()
     if not re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/=]{40,120}(?: [A-Za-z0-9_@.-]{1,80})?", public):
         raise ValueError("invalid public key")
-    if set(data["sources"]) != {"queue_rpc.py", "workstation.py"}:
+    if set(data["sources"]) != {"queue_rpc.py", "workstation.py", "public_feeds.py"}:
         raise ValueError("bad inventory")
     for directory in (CODE, HOME, HOME / ".ssh"):
         directory.mkdir(parents=True, exist_ok=True)

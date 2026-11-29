@@ -1,0 +1,4 @@
+MediaPipe Tasks Vision 1.0.1 and the Face Landmarker model are distributed by Google.
+Package license: Apache License 2.0.
+Project: https://github.com/google-ai-edge/mediapipe
+Model source: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task

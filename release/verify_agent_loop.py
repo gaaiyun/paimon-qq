@@ -89,7 +89,7 @@ def tool_results(messages):
     return outcomes
 
 
-URL = re.compile(r"""https?://[^\s<>"'\[\]()，。；！？、）]+""", re.I)
+URL = re.compile(r"""https?://[^\s<>"'\[\]()，。；！？、（）]+""", re.I)
 
 
 def citation_key(url):

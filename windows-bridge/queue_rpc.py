@@ -29,7 +29,7 @@ def rpc(db, msg, now):
     if (not isinstance(msg, dict) or set(msg) != {"op", "id", "status", "result"} or msg["op"] != "ack"
             or not isinstance(msg["id"], str) or not re.fullmatch("[0-9a-f]{24}", msg["id"])):
         raise ValueError("invalid request")
-    row = db.execute("SELECT kind,status FROM jobs WHERE id=?", (msg["id"],)).fetchone()
+    row = db.execute("SELECT kind,status,payload FROM jobs WHERE id=?", (msg["id"],)).fetchone()
     if not row:
         return {"ack": False}
     if row["status"] != "running":
@@ -39,13 +39,17 @@ def rpc(db, msg, now):
         if row["kind"] == "lookup":
             workstation.decode_documents(result)
             good = True
+        elif row["kind"] == "public_cards":
+            workstation.decode_cards(row["payload"], result)
+            good = True
         else:
             if row["kind"] in ("note", "sheet"):
                 good = isinstance(result, str) and re.fullmatch(r"(?:saved|[A-Z]):" + msg["id"], result)
             else:
                 good = result in ("opened", "visible")
     else:
-        good = status == "failed" and result in ("invalid", "missing", "unavailable", "unconfirmed", "no_space", "error")
+        good = status == "failed" and (workstation.card_failure(result) if row["kind"] == "public_cards"
+                                       else result in ("invalid", "missing", "unavailable", "unconfirmed", "no_space", "error"))
     if not good:
         raise ValueError("invalid receipt")
     db.execute("UPDATE jobs SET status=?, result=?, payload='' WHERE id=?", (status, result, msg["id"]))

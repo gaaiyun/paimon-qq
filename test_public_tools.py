@@ -29,10 +29,10 @@ class PublicLookupTest(unittest.TestCase):
         with patch.object(module, "bound_public_request", return_value=None):
             self.assertEqual(json.loads(tools._run("paimon_market_quotes", {"symbols": []}))["status"],"unavailable")
         with patch.object(module, "bound_public_request", return_value=("owner", "OpenStreetMap 在哪里下载地图？")):
-            with patch.object(tools.research_tools, "run_research", return_value={"status":"ok"}) as work:
+            with patch.object(tools.research_flow, "search_and_read", return_value={"status":"ok"}) as work:
                 self.assertEqual(json.loads(tools._run("paimon_web_search", {"topic":"私聊中未提及的内容"}))["status"],"unavailable")
                 self.assertEqual(json.loads(tools._run("paimon_web_search", {"topic":"OpenStreetMap"}))["status"],"ok")
-                work.assert_called_once_with("owner","search","OpenStreetMap")
+                work.assert_called_once_with("owner","OpenStreetMap")
 
     def test_search_can_rephrase_without_becoming_a_private_data_query(self):
         text = "OpenStreetMap 的官方网站对这个项目怎么介绍？"
@@ -62,10 +62,31 @@ class PublicLookupTest(unittest.TestCase):
         self.assertEqual(tools.message_links(message), (url,))
         self.assertTrue(tools._RESTRICT.search(r"请看 G:\private 和网页"))
         with patch.object(media, "bound_public_request", return_value=("owner", message)), \
-                patch.object(media, "bound_tool_turn", return_value=SimpleNamespace(search_urls=())), \
-                patch.object(pages, "read_page", return_value={"status":"ok"}) as read:
+                patch.object(media, "bound_tool_turn", return_value=SimpleNamespace(search_urls=(),request_text=message,page_evidence=())), \
+                patch.object(pages, "read_page", return_value={"status":"ok","sources":[url],"text":"文档说明列表的方法。"}) as read:
             self.assertEqual(json.loads(tools._run("paimon_read_page", {"url":url}))["status"], "ok")
-            read.assert_called_once_with(url, allowed_urls=(url,))
+            self.assertEqual(read.call_args.args[0],url)
+            self.assertIn(url,read.call_args.kwargs["allowed_urls"])
+
+    def test_explicit_single_source_and_failed_url_do_not_trigger_network_again(self):
+        from types import SimpleNamespace
+        media = importlib.import_module(package.__name__ + ".chat_media")
+        url = "https://docs.python.org/3/"
+        other = "https://www.python.org/"
+        question = "只按这个原页 " + url + " 分析"
+        turn = SimpleNamespace(search_urls=(url, other), request_text=question)
+        failure = {"status": "unavailable", "reason": "timeout", "sources": []}
+        with patch.object(media, "bound_public_request", return_value=("owner", question)), \
+                patch.object(media, "bound_tool_turn", return_value=turn), \
+                patch.object(media, "linked_sources_only", return_value=(url,)), \
+                patch.object(media, "linked_read_status", return_value=failure), \
+                patch.object(tools.research_flow, "read_with_fallback") as read, \
+                patch.object(tools.research_flow, "search_and_read") as search:
+            self.assertEqual(json.loads(tools._run("paimon_read_page", {"url": url})), failure)
+            for name, args in (("paimon_web_search", {"topic": "Python"}), ("paimon_read_page", {"url": other})):
+                self.assertEqual(json.loads(tools._run(name, args))["status"], "unavailable")
+            read.assert_not_called()
+            search.assert_not_called()
 
     def test_search_continuity_is_limited_to_the_bound_chat(self):
         history = importlib.import_module(package.__name__ + ".search_history")
@@ -82,14 +103,34 @@ class PublicLookupTest(unittest.TestCase):
         media = importlib.import_module(package.__name__ + ".chat_media")
         pages = importlib.import_module(package.__name__ + ".public_pages")
         links = ("https://docs.python.org/3/", "https://www.python.org/downloads/")
-        turn = SimpleNamespace(search_urls=links, latest_search_urls=links)
+        turn = SimpleNamespace(search_urls=links, latest_search_urls=links, request_text="核对官网")
         with patch.object(media, "bound_public_request", return_value=("owner", "核对官网")), \
                 patch.object(media, "bound_tool_turn", return_value=turn), \
-                patch.object(pages, "read_page", return_value={"status":"empty"}) as read:
+                patch.object(tools.research_flow, "read_with_fallback", return_value={"status":"empty"}) as read:
             self.assertEqual(json.loads(tools._run("paimon_read_page", {"source_index": 2}))["status"], "empty")
             for i in (0, 3, True):
                 self.assertEqual(json.loads(tools._run("paimon_read_page", {"source_index": i}))["status"], "unavailable")
-            read.assert_called_once_with(links[1], allowed_urls=links)
+            read.assert_called_once_with("owner",links[1], allowed_urls=links, query="", alternatives=links)
+
+    def test_repeat_search_reuses_current_turn_sources_only(self):
+        from types import SimpleNamespace
+        media = importlib.import_module(package.__name__ + ".chat_media")
+        owner, query, url = "repeat-owner", "PostgreSQL 官网", "https://www.postgresql.org/"
+        turn = SimpleNamespace(event_id="event-1", request_text=query)
+        page = {"status":"ok", "url":url, "sources":[url], "text":"PostgreSQL is an open source relational database."}
+        with patch.dict(os.environ, QQ_ALLOWED_USERS=owner), \
+                patch.object(media, "bound_public_request", return_value=(owner, query)), \
+                patch.object(media, "bound_tool_turn", return_value=turn), \
+                patch.object(tools.research_flow, "search_and_read", return_value={"kind":"search","status":"empty","sources":[]}) as lookup:
+            tools.research_export.record(owner, owner, turn.event_id,
+                                         {"kind":"search","status":"ok","query":query,"pages":[page]})
+            reply = json.loads(tools._run("paimon_web_search", {"topic":query}))
+            self.assertEqual(reply["sources"], [url])
+            self.assertEqual(reply["pages"][0]["text"], page["text"])
+            lookup.assert_not_called()
+            turn.event_id = "event-2"
+            self.assertEqual(json.loads(tools._run("paimon_web_search", {"topic":query}))["status"], "empty")
+            lookup.assert_called_once()
 
     def test_attachment_and_personal_tools_are_scoped(self):
         from types import SimpleNamespace

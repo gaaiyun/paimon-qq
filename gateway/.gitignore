@@ -1,0 +1,12 @@
+.env
+.env.local
+*.sqlite*
+*.db*
+data/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+dist/
+web/*
+!web/.gitkeep

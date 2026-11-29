@@ -130,7 +130,25 @@ def delivery_for(kind, line):
 def answer(home, owner, kind, question):
     if not companion_needs._bound(owner):
         return "请从绑定的私聊来找我。"
-    names={"overview":["recent_table","travel_activity","current_mood"],"weather":["city_forecast"],
+    if kind == "web_and_voice_method":
+        return ("我会先读相关官网，把适用的日期、原文和链接一起给你。比如查景点开放时间，就要看参观指南和临时公告。"
+                "想听我亲口讲，发文字「来条晚安语音」就行，我会回你一条语音。")
+    if kind == "web":
+        return "能呀！比如你问故宫周一开不开，我可以去看故宫官网，把开放安排和原文链接一起带回来。"
+    if kind == "voice":
+        return "能发语音条呀。你跟我说「来条晚安语音」，我就用声音回你。"
+    if kind == "code":
+        return "能跑 Python。比如你拿来一列数，我可以算中位数，再把过程写给你核对。"
+    if kind == "file":
+        return "能读你发到这个私聊里的附件。比如发我一张 CSV 清单，我可以找出重复行，再把整理好的文件回给你。"
+    if kind == "overview":
+        try:
+            recent = _recent_table(home, owner)
+        except (OSError, sqlite3.Error, ValueError, csv.Error):
+            recent = ""
+        return ((recent + " " if recent else "") + "想办正事，我能上网翻官网，把查到的原文给你，也能把清单理成文件发回来。"
+                "想歇会儿，给我三个字，咱俩就拿它们编一场小冒险；想听我亲口讲也行呀。")
+    names={"weather":["city_forecast"],
            "table":["recent_table"],"activity":["travel_activity"]}[kind]
     try:
         name,args=_select(question,names)
@@ -153,6 +171,4 @@ def answer(home, owner, kind, question):
             detail=latest_activity(folder,owner)
     except (OSError,sqlite3.Error,ValueError,KeyError,IndexError,csv.Error,httpx.HTTPError):
         detail=""
-    if kind=="overview":
-        return (detail+" " if detail else "")+"要我跑腿，可以查天气、找公开资料、跑 Python，或者替你把表格去重发回来。路上遇到好玩的，我也会挑张贴图或亲口讲给你听。"
     return detail or {"weather":"这次没拿到当地预报，等会儿再查。","activity":"今天手账上还没添新活动。","table":"我这儿还没有能核对的近期补给表，把它发来我就能数。"}[kind]

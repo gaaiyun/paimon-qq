@@ -33,7 +33,7 @@ class PublicPageTest(unittest.TestCase):
             self.assertEqual(pages.read_page(self.url, allowed_urls=self.url)["status"], "invalid")
             fetch.assert_not_called()
 
-    def mock_read(self, *, addresses=("8.8.8.8",), code=200, data=None, headers=None):
+    def mock_read(self, *, addresses=("8.8.8.8",), code=200, data=None, headers=None, stream=None, url=None):
         seen = []
         html = '<nav>菜单 hidden nav</nav><main><p>这里是可独立核验的中文段落，含有来源记录和日期。</p><p>English body text follows.</p><script>unsafe()</script><div hidden>hidden directive</div></main>'
         if data is None:
@@ -44,11 +44,11 @@ class PublicPageTest(unittest.TestCase):
             if len(seen) == 1:
                 body = json.dumps({"Status": 0, "Answer": [{"type": 1, "data": address} for address in addresses]})
                 return httpx.Response(200, stream=httpx.ByteStream(body.encode()))
-            return httpx.Response(code, headers=headers or {"Content-Type": "text/html"}, stream=httpx.ByteStream(data))
+            return httpx.Response(code, headers=headers or {"Content-Type": "text/html"}, stream=stream or httpx.ByteStream(data))
 
         original = httpx.AsyncClient
         with patch.object(httpx, "AsyncClient", side_effect=lambda **kw: original(transport=httpx.MockTransport(reply), **kw)):
-            result = pages.read_page(self.url, allowed_urls=[self.url])
+            result = pages.read_page(url or self.url, allowed_urls=[url or self.url])
         return result, seen
 
     def test_verified_address_original_tls_identity_no_navigation_or_script(self):
@@ -98,6 +98,31 @@ class PublicPageTest(unittest.TestCase):
         result, seen = self.mock_read(code=403, data=b"response body must not be treated as the page")
         self.assertEqual((result["reason"], result["sources"], len(seen)), ("http_403", [], 2))
         self.assertNotIn("response body", result["text"])
+
+    def test_slow_body_uses_only_completed_prose_after_navigation_and_honours_charset(self):
+        evidence = "向列表末尾添加一个元素。这个方法修改原列表，方法的返回值是空值。" * 4
+        class SlowBody(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield ('<html><head><meta charset="gb2312"></head><body><nav><p>' + "旧导航文字" * 600
+                       + '</p></nav><main><h2>列表方法</h2><p>').encode("gbk")
+                raw = evidence.encode("gbk")
+                yield raw[:11]
+                yield raw[11:] + '</p><p>未结束的段落'.encode("gbk")
+                await asyncio.sleep(30)
+        result, requests = self.mock_read(stream=SlowBody())
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["text"], "列表方法\n" + evidence)
+        self.assertEqual(len(requests), 2)
+
+    def test_target_fragment_prevents_an_early_unrelated_excerpt(self):
+        target = "Append one item to the end of the list. This changes the existing list in place."
+        class AnchoredBody(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'<main><p>' + b"Earlier, unrelated documentation. " * 100 + b'</p>'
+                yield ('<dl><dt id="list.append">list.append(x)</dt><dd><p>' + target + '</p></dd></dl></main>').encode()
+        result, _ = self.mock_read(stream=AnchoredBody(), url=self.url + "#list.append")
+        self.assertIn(target, result["text"])
+        self.assertNotIn("unrelated", result["text"])
 
     @unittest.skipUnless(os.environ.get("PAIMON_TEST_PUBLIC_PAGES") == "1", "external HTTPS opt-in")
     def test_live_english_and_chinese(self):

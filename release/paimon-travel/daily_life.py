@@ -12,6 +12,11 @@ from xml.etree import ElementTree
 
 import httpx
 
+if __package__:
+    from . import public_feeds
+else:  # The systemd timer invokes the worker directly in the plugin directory.
+    import public_feeds
+
 
 ZONE = timezone(timedelta(hours=8))
 _FEED = "https://www.nasa.gov/feed/"
@@ -36,6 +41,7 @@ def _store(folder):
         db.row_factory=sqlite3.Row
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS activities(owner TEXT, slot INTEGER, title TEXT, body TEXT, link TEXT, PRIMARY KEY(owner,slot))")
+        db.execute("CREATE TABLE IF NOT EXISTS feed_visits(owner TEXT,event TEXT,site TEXT,title TEXT,link TEXT,excerpt TEXT,device TEXT,reply TEXT,stamp INTEGER,PRIMARY KEY(owner,event))")
         db.execute("CREATE TABLE IF NOT EXISTS reminders(id INTEGER PRIMARY KEY, owner TEXT, event TEXT, due INTEGER, body TEXT, state TEXT, UNIQUE(owner,event))")
         yield db
 
@@ -58,6 +64,120 @@ def _read_article():
     raise ValueError("no readable headline")
 
 
+_BROWSE = re.compile(r"^(?:小?派蒙[，,、 ]*)?(?:你|自己|替我|帮我|幫我|陪我|现在|現在|用(?:我的)?(?:电脑|電腦)|在(?:我的)?(?:电脑|電腦)上|到|去|随便|隨便|刷刷|刷一下|刷一刷|刷|逛一逛|逛逛|逛一下|逛|看看|看一眼|看)*(B站|哔哩哔哩|知乎(?:日报)?|小[红紅][书書])(?:的)?(?:首页|首頁|信息流|热门|熱門|看点什么|找点好玩的|给我挑一条|吧|呀|呢|。|！|？|[!? ～~])*$",re.I)
+_WANDER = {"自己上网逛逛吧","你自己上网玩耍吧","你自己去网上玩会儿","去网上逛逛","去刷点好玩的","给我挑条有意思的"}
+_LOOK_BACK = {"刚才那条说的是什么","刚才那条的链接呢","你刚才刷到什么","你刚看到的那条呢","你为什么挑这条","你为什么选它","还记得上次刷到什么吗",
+              "你今天刷到了什么","你今天刷到什么了","派蒙最近上网刷到了什么","今天逛到什么好玩的了","你刚才看到什么好玩的"}
+_EDGE_SITE = re.compile(
+    r"(?:小?派蒙[，,]?)?(?:请|請|帮我|幫我|你|可以|能不能|只|就|直接|先){0,4}(?:用|打开|打開|在)"
+    r"(?:我|的|那个|那個|已|已经|已經|登录|登入|登錄|本地|本机|本機|电脑|電腦|上|里面|裡面|当前|當前|常用){0,9}"
+    r"(?:Microsoft)?Edge(?:浏览器|瀏覽器|实例|實例|里面|裡面|里|裡|上|中|帮我|幫我|去|[，,]){0,5}"
+    r"(?:逛逛|逛|看看|看一下|刷刷|刷一下|刷一刷|刷|看|打开|打開)(B站|哔哩哔哩|知乎|小[红紅][书書])"
+    r"(?:的)?(?:首页|首頁|推荐|推薦|信息流|看看有什么|有啥){0,3}[吧呀吗嘛呢]?",re.I)
+
+
+def _site_label(site, device):
+    return "知乎" if site == "zhihu" and device == "电脑上的 Edge 推荐页" else public_feeds.SITES[site]
+
+
+def recent_card(folder, owner, *, within=None):
+    if not (Path(folder) / "daily_life.sqlite3").is_file():
+        return None
+    with _store(folder) as db:
+        row = db.execute("SELECT site,title,link,excerpt,stamp FROM feed_visits WHERE owner=? AND link<>'' ORDER BY stamp DESC,rowid DESC LIMIT 1",(_key(owner),)).fetchone()
+    if row and (within is None or int(time.time()) - row["stamp"] <= within):
+        return dict(row)
+    return None
+
+
+def browse_request(text):
+    if not isinstance(text,str) or len(text)>96:
+        return None
+    line = re.sub(r"\s+", "",text).rstrip("？?！!。～~")
+    edge = _EDGE_SITE.fullmatch(line)
+    if edge:
+        site = "bili" if edge[1].lower() in ("b站","哔哩哔哩") else "zhihu" if edge[1] == "知乎" else "rednote"
+        return "edge/" + site
+    if line in _WANDER:
+        return "any"
+    if line in _LOOK_BACK:
+        return "previous"
+    if not re.search(r"B站|哔哩哔哩|知乎|小[红紅][书書]",line,re.I):
+        return None
+    m = _BROWSE.fullmatch(line)
+    if not m or not re.search(r"刷|逛|看",line):
+        return None
+    return "bili" if m[1].lower() in ("b站","哔哩哔哩") else "zhihu" if m[1].startswith("知乎") else "rednote"
+
+
+def invites_outing(text):
+    if not isinstance(text,str) or re.search(r"不用|不要|別刷|别刷|别逛|先不|只听|只聽|假如|假设|翻译|转述|私密",text):
+        return False
+    return bool(browse_request(text) or re.search(r"(?:刷|逛|挑).{0,12}(?:B站|知乎|小红书|小紅書|有趣|好玩|好看的|视频|視頻)|"
+            r"(?:你|派蒙).{0,10}(?:刷到了啥|刷到什么|刷到什麼|新鲜事|新鮮事|网上见闻)|刚才那条.{0,8}(?:链接|说|讲|视频)",text,re.I))
+
+
+def browse(folder, owner, event, requested, *, now=None):
+    key = _key(owner)
+    stamp = int(time.time() if now is None else now)
+    edge_only = requested.startswith("edge/")
+    if edge_only:
+        requested = requested.removeprefix("edge/")
+        if requested not in public_feeds.SITES:
+            raise ValueError("unknown Edge source")
+    if requested not in (*public_feeds.SITES, "any", "previous"):
+        raise ValueError("unknown source")
+    with _store(folder) as db:
+        if requested == "previous":
+            previous = db.execute("SELECT * FROM feed_visits WHERE owner=? AND link<>'' ORDER BY stamp DESC,rowid DESC LIMIT 1",(key,)).fetchone()
+            if not previous:
+                return "我的浏览手账还没有夹过原链接。"
+            return ("上次我在" + _site_label(previous["site"],previous["device"]) + "看到《" + previous["title"] + "》。" +
+                    public_feeds.remark(dict(previous)) + ("\n卡片上还写了：" + previous["excerpt"] if previous["excerpt"] else "") +
+                    "\n" + previous["link"])
+        known = db.execute("SELECT reply FROM feed_visits WHERE owner=? AND event=?",(key,event)).fetchone()
+        if known:
+            return known[0]
+        recent = db.execute("SELECT link FROM feed_visits WHERE owner=? AND link<>'' ORDER BY stamp DESC LIMIT 60",(key,)).fetchall()
+    order = list(public_feeds.SITES)
+    first = order[(stamp//5400) % len(order)] if requested == "any" else requested
+    notes = []
+    winner = None
+    device = ""
+    sites = [first] if edge_only else [first, *(s for s in order if s != first)]
+    for site in sites:
+        if __package__:
+            from .workstation import online_cards
+        else:
+            from workstation import online_cards
+        cards, route = online_cards(Path(folder).parent, owner, event, site)
+        if edge_only and (route != "edge" or not cards):
+            return "我这次没从你电脑上的 Edge 拿到这页推荐。电脑在线时，点开派蒙的 Edge 扩展，看看这个站的开关有没有亮。"
+        device = ("电脑上的 Edge 推荐页" if route == "edge" else "电脑桥") if cards else "云端"
+        if not cards:
+            cards, reason = public_feeds.fetch(site)
+        else:
+            reason = "ok"
+        winner = public_feeds.pick(cards, {r["link"] for r in recent})
+        if winner:
+            break
+        why = ("要登录才能看推荐流" if reason == "login_required" else
+               "这一批已经翻过" if cards else "这次没拿到可读的公开卡片")
+        notes.append(public_feeds.SITES[site] + why)
+    if winner:
+        reply = ("、".join(notes) + "。我换了个地方。\n" if notes else "") + (
+            "我从" + device + "翻到" + _site_label(site,device) + "的一条公开卡片：《" + winner["title"] + "》。" +
+            public_feeds.remark(winner) + ("\n卡片摘录：" + winner["excerpt"] if winner["excerpt"] else "") + "\n" + winner["url"])
+    else:
+        reply = "这趟没找到新东西。" + "；".join(notes) + "。"
+    with _store(folder) as db:
+        row = winner or {"title":"","url":"","excerpt":""}
+        db.execute("INSERT OR IGNORE INTO feed_visits VALUES(?,?,?,?,?,?,?,?,?)",
+                   (key,event,site,row["title"],row["url"],row["excerpt"],device,reply,stamp))
+        db.execute("DELETE FROM feed_visits WHERE owner=? AND stamp<?",(key,stamp-30*86400))
+        return db.execute("SELECT reply FROM feed_visits WHERE owner=? AND event=?",(key,event)).fetchone()[0]
+
+
 def update_activity(folder,owner,*,now=None):
     """At most one journal activity per 90-minute slot while the traveler is around."""
     stamp=time.time() if now is None else now
@@ -71,7 +191,12 @@ def update_activity(folder,owner,*,now=None):
         # Claim before any network call. A crashed reader never invents a finished activity.
         db.execute("INSERT INTO activities VALUES(?,?,'','','')",(key,slot))
     title,body=_TRAVEL[slot%len(_TRAVEL)];link=""
-    if slot%3==0:
+    if slot%3!=2:
+        report = browse(folder,owner,"outing-"+str(slot),"any",now=stamp)
+        if "\nhttps://" in report:
+            body,link=report.rsplit("\n",1)
+            title="网上散步"
+    else:
         try:
             title,link=_read_article()
             body="刚翻到 NASA 的一条新标题，《"+title+"》。我把原文夹进手账了。"

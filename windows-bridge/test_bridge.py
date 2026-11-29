@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import sqlite3
 import sys
+import threading
+import time
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -139,6 +141,49 @@ class BridgeTests(unittest.TestCase):
             self.assertTrue(queue_rpc.rpc(db,{"op":"ack","id":ref,"status":"done","result":clean},100)["ack"])
             workstation.expire(db,2000)
             self.assertEqual(tuple(db.execute("SELECT payload,result FROM jobs").fetchone()),("",""))
+
+    def test_public_cards_need_live_worker_and_replay_one_valid_receipt(self):
+        folder = self.base / "paimon-workstation"
+        folder.mkdir()
+        queue = folder / "jobs.sqlite3"
+        now = int(time.time())
+        with workstation.connection(queue) as db:
+            workstation.define_tables(db)
+        card = {"title":"一道菜", "url":"https://daily.zhihu.com/story/123456", "excerpt":"公开摘录"}
+        with patch.dict("os.environ", {"QQ_ALLOWED_USERS":"one", "PAIMON_WINDOWS_BRIDGE":"true"}):
+            def get():
+                return workstation.online_cards(self.base, "one", "test-event", "zhihu")
+            self.assertEqual(get(), ([], "offline"))
+            self.assertEqual(workstation.online_cards(self.base, "other", "test-event", "zhihu")[1], "unauthorized")
+            self.assertEqual(workstation.online_cards(self.base, "one", "test-event", "https://example.org/")[1], "invalid")
+            with workstation.connection(queue) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
+                queue_rpc.rpc(db, {"op":"poll"}, now)
+            results = []
+            consumer = threading.Thread(target=lambda: results.append(get()))
+            consumer.start()
+            for _ in range(50):
+                with workstation.connection(queue) as db:
+                    job = queue_rpc.rpc(db, {"op":"poll"}, now)["job"]
+                if job:
+                    break
+                time.sleep(0.02)
+            self.assertEqual(job["payload"], "zhihu")
+            with patch.object(workstation.public_feeds, "fetch", return_value=([card], "ok")) as fetch:
+                status, data = windows_worker.handle(self.base, job)
+                self.assertEqual(windows_worker.handle(self.base, job), (status, data))
+                fetch.assert_called_once_with("zhihu")
+            ack = {"op":"ack", "id":job["id"], "status":status, "result":data}
+            with workstation.connection(queue) as db:
+                for bad in (json.dumps([card]*4), json.dumps([dict(card, url="https://www.bilibili.com/video/BV0123456789")])):
+                    with self.assertRaises(ValueError):
+                        queue_rpc.rpc(db, dict(ack, result=bad), now)
+                self.assertTrue(queue_rpc.rpc(db, ack, now)["ack"])
+            consumer.join(2)
+            self.assertEqual(results, [([card], "ok")])
+            self.assertEqual(get(), results[0])
+            with workstation.connection(queue) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM jobs").fetchone()[0], 1)
 
 
 if __name__ == "__main__":

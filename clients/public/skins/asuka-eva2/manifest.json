@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "id": "asuka-eva2",
+  "displayName": "式波·明日香·《破》",
+  "version": "1.1.1",
+  "spritesheet": "/sprites/asuka-eva2/spritesheet.webp",
+  "frameWidth": 192,
+  "frameHeight": 208,
+  "columns": 8,
+  "rows": 9,
+  "defaultScale": 0.72,
+  "displayScaleMultiplier": 1.0,
+  "motionEmphasis": 1.2,
+  "imageRendering": "auto",
+  "framesRoot": "/sprites/asuka-eva2/frames-hd",
+  "frameSources": [
+    {
+      "scale": 2,
+      "root": "/sprites/asuka-eva2/frames-hd",
+      "extension": "png"
+    },
+    {
+      "scale": 3,
+      "root": "/sprites/asuka-eva2/frames-3x",
+      "extension": "webp"
+    }
+  ],
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "idle"
+    },
+    "listening": {
+      "row": 6,
+      "frames": 6,
+      "fps": 6,
+      "frameSet": "listening"
+    },
+    "thinking": {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "thinking"
+    },
+    "speaking": {
+      "row": 3,
+      "frames": 4,
+      "fps": 7,
+      "frameSet": "speaking"
+    },
+    "dragging": {
+      "row": 4,
+      "frames": 5,
+      "fps": 6,
+      "frameSet": "dragging"
+    },
+    "working": {
+      "row": 7,
+      "frames": 6,
+      "fps": 8,
+      "frameSet": "working"
+    },
+    "waiting": {
+      "row": 6,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "waiting"
+    },
+    "failed": {
+      "row": 5,
+      "frames": 8,
+      "fps": 5,
+      "frameSet": "failed"
+    },
+    "review": {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    }
+  },
+  "idleCycle": [
+    {
+      "row": 0,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "idle"
+    },
+    {
+      "row": 6,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "listening"
+    },
+    {
+      "row": 8,
+      "frames": 6,
+      "fps": 5,
+      "frameSet": "review"
+    }
+  ]
+}
